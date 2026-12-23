@@ -205,6 +205,7 @@ export class Game {
     const active = playable && !this.paused;
     if (!active) {
       // Flames keep flickering on menus/overlays without consuming fuel.
+      if (this.player.dead) this.player.update(delta, this.visualTime, this.input, this.aim, this.obstacles);
       this.campfire.update(delta * 0.35, this.visualTime, false, false);
       this.vfx.update(delta);
       this.publishDiagnostics();
@@ -310,7 +311,10 @@ export class Game {
       this.hud.flashStatus('#78b86d');
     }
 
-    if (this.input.consume('attack') && this.player.tryAttack()) {
+    if (this.input.consume('attack')) {
+      this.player.tryAttack();
+    }
+    if (this.player.consumeSwingStrike()) {
       this.performAttack();
     }
 
@@ -426,6 +430,7 @@ export class Game {
       else this.player.berries += node.amount;
       this.score += isWood ? 2 : 3;
       this.audio.pickup(isWood);
+      this.player.triggerPickupAnim();
       this.vfx.burst(node.group.position.x, 0.5, node.group.position.z, isWood ? '#e0b06a' : '#e96b70', 7, 2.8);
       this.hud.flashStatus(isWood ? '#e0b06a' : '#e96b70');
     }
@@ -761,7 +766,7 @@ export class Game {
     this.phase = 'game-over';
     this.deathCause = cause;
     this.paused = false;
-    this.player.health = 0;
+    this.player.kill();
     this.saveBestScore();
     this.audio.setQuiet(true);
     this.audio.gameOver();
@@ -820,6 +825,10 @@ export class Game {
         stamina: this.player.stamina,
         wood: this.player.wood,
         berries: this.player.berries,
+        exhausted: this.player.exhausted,
+        attackCooldown: this.player.attackCooldown,
+        swingTimer: this.player.swingTimer,
+        swingHitPending: this.player.swingHitPending,
       },
       fire: { fuel: this.campfire.fuel, burning: this.campfire.burning },
       infected: {

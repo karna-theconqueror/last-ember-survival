@@ -117,11 +117,11 @@ test('bot playtest: gathering, night wave, fire feeding, pause and restart', asy
     const dz = target.z - snap.z;
     const keys: string[] = [];
     const dist = Math.hypot(dx, dz);
-    if (dist > 2.2) {
-      if (dx > 0.3) keys.push('KeyD');
-      else if (dx < -0.3) keys.push('KeyA');
-      if (dz > 0.3) keys.push('KeyS');
-      else if (dz < -0.3) keys.push('KeyW');
+    if (dist > 1.35) {
+      if (dx > 0.15) keys.push('KeyD');
+      else if (dx < -0.15) keys.push('KeyA');
+      if (dz > 0.15) keys.push('KeyS');
+      else if (dz < -0.15) keys.push('KeyW');
     }
     for (const key of keys) await page.keyboard.down(key);
     if (step % 2 === 0) await page.keyboard.press('KeyJ');

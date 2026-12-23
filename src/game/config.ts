@@ -32,6 +32,20 @@ export const CONFIG = {
     mouseAimIdleSeconds: 1.2,
   },
 
+  animation: {
+    turnRate: 12,
+    strideFrequency: 2.7,
+    walkBlendSpeed: 3.5,
+    sprintBlendSpeed: 9.4,
+    swingStrikeAt: 0.42,
+    eatDuration: 0.65,
+    pickupDuration: 0.4,
+    hurtDuration: 0.42,
+    deathDuration: 0.7,
+    infectedSpawnDuration: 0.65,
+    infectedDeathDuration: 0.75,
+  },
+
   attack: {
     cooldown: 0.42,
     swingDuration: 0.24,

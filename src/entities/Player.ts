@@ -21,16 +21,31 @@ export class Player {
   invulnTimer = 0;
   attackCooldown = 0;
   swingTimer = 0;
+  swingHitPending = false;
   hurtFlash = 0;
   isMoving = false;
+  dead = false;
 
   private readonly move = new THREE.Vector2();
   private readonly targetVelocity = new THREE.Vector3();
   private readonly dashDir = new THREE.Vector2(0, 1);
   private readonly materialCache: THREE.MeshStandardMaterial[] = [];
-  private readonly batPivot = new THREE.Group();
-  private readonly leftArm = new THREE.Group();
   private readonly bodyRoot = new THREE.Group();
+  private readonly torsoPivot = new THREE.Group();
+  private readonly leftLeg = new THREE.Group();
+  private readonly rightLeg = new THREE.Group();
+  private readonly leftArm = new THREE.Group();
+  private readonly rightArm = new THREE.Group();
+
+  private distanceWalked = 0;
+  private stridePhase = 0;
+  private walkBlend = 0;
+  private sprintBlend = 0;
+  private eatTimer = 0;
+  private pickupTimer = 0;
+  private hurtTimer = 0;
+  private deathTimer = 0;
+  private yaw = Math.PI;
 
   constructor() {
     const mat = (color: string, roughness = 0.78, metalness = 0.04) => {
@@ -50,86 +65,89 @@ export class Player {
 
     this.group.add(this.bodyRoot);
 
-    // Boots and legs
-    for (const side of [-1, 1]) {
-      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.48, 0.24), pants);
-      leg.position.set(side * 0.17, 0.32, 0);
-      leg.castShadow = true;
-      this.bodyRoot.add(leg);
+    // Legs pivot at the hips (y = 0.62), upper body pivots at the same waist.
+    this.leftLeg.position.set(0.17, 0.62, 0);
+    this.rightLeg.position.set(-0.17, 0.62, 0);
+    this.bodyRoot.add(this.leftLeg, this.rightLeg);
+    for (const leg of [this.leftLeg, this.rightLeg]) {
+      const shin = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.48, 0.24), pants);
+      shin.position.y = -0.26;
+      shin.castShadow = true;
+      leg.add(shin);
       const boot = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.16, 0.34), dark);
-      boot.position.set(side * 0.17, 0.08, 0.04);
+      boot.position.set(0, -0.54, 0.04);
       boot.castShadow = true;
-      this.bodyRoot.add(boot);
+      leg.add(boot);
     }
 
-    // Torso, backpack, scarf
+    this.torsoPivot.position.y = 0.62;
+    this.bodyRoot.add(this.torsoPivot);
+
     const torso = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.72, 0.42), jacket);
-    torso.position.y = 0.92;
+    torso.position.y = 0.3;
     torso.castShadow = true;
-    this.bodyRoot.add(torso);
+    this.torsoPivot.add(torso);
 
     const backpack = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.58, 0.28), pack);
-    backpack.position.set(0, 0.96, -0.33);
+    backpack.position.set(0, 0.34, -0.33);
     backpack.castShadow = true;
-    this.bodyRoot.add(backpack);
+    this.torsoPivot.add(backpack);
 
     const bedroll = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.56, 8), mat('#8a6b46'));
     bedroll.rotation.z = Math.PI / 2;
-    bedroll.position.set(0, 1.29, -0.34);
+    bedroll.position.set(0, 0.67, -0.34);
     bedroll.castShadow = true;
-    this.bodyRoot.add(bedroll);
+    this.torsoPivot.add(bedroll);
 
     const scarf = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.13, 0.46), mat('#a63d33'));
-    scarf.position.y = 1.27;
-    this.bodyRoot.add(scarf);
+    scarf.position.y = 0.65;
+    this.torsoPivot.add(scarf);
 
-    // Head + cap
     const head = new THREE.Mesh(new THREE.SphereGeometry(0.25, 12, 10), skin);
-    head.position.y = 1.5;
+    head.position.y = 0.88;
     head.castShadow = true;
-    this.bodyRoot.add(head);
+    this.torsoPivot.add(head);
 
     const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.27, 0.16, 12), hat);
-    cap.position.y = 1.68;
+    cap.position.y = 1.06;
     cap.castShadow = true;
-    this.bodyRoot.add(cap);
+    this.torsoPivot.add(cap);
 
     const brim = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.05, 0.24), hat);
-    brim.position.set(0, 1.62, 0.2);
-    this.bodyRoot.add(brim);
+    brim.position.set(0, 1.0, 0.2);
+    this.torsoPivot.add(brim);
 
-    // Left arm
-    this.leftArm.position.set(-0.43, 1.18, 0);
-    this.bodyRoot.add(this.leftArm);
+    // Arms pivot at the shoulders; right hand is local -X when facing +Z.
+    this.leftArm.position.set(0.43, 0.56, 0);
+    this.rightArm.position.set(-0.43, 0.56, 0);
+    this.torsoPivot.add(this.leftArm, this.rightArm);
+
     const leftSleeve = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.52, 0.2), jacket);
     leftSleeve.position.y = -0.24;
     leftSleeve.castShadow = true;
     this.leftArm.add(leftSleeve);
 
-    // Right arm + bat pivot
-    this.batPivot.position.set(0.43, 1.18, 0);
-    this.bodyRoot.add(this.batPivot);
     const rightSleeve = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.46, 0.2), jacket);
     rightSleeve.position.y = -0.21;
     rightSleeve.castShadow = true;
-    this.batPivot.add(rightSleeve);
+    this.rightArm.add(rightSleeve);
 
     const hand = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 6), skin);
     hand.position.set(0, -0.46, 0.02);
-    this.batPivot.add(hand);
+    this.rightArm.add(hand);
 
+    // Bat is held in the right hand and extends forward (+Z), clear of the torso.
     const bat = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.035, 1.15, 8), batWood);
-    bat.position.set(0, -0.42, 0.55);
+    bat.position.set(0, -0.42, 0.58);
     bat.rotation.x = Math.PI / 2;
     bat.castShadow = true;
-    this.batPivot.add(bat);
+    this.rightArm.add(bat);
 
     const batTip = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.055, 0.28, 8), metal);
-    batTip.position.set(0, -0.42, 1.06);
+    batTip.position.set(0, -0.42, 1.09);
     batTip.rotation.x = Math.PI / 2;
-    this.batPivot.add(batTip);
+    this.rightArm.add(batTip);
 
-    // Ground contact shadow disc for readability in dark scenes
     const disc = new THREE.Mesh(
       new THREE.CircleGeometry(0.62, 24),
       new THREE.MeshBasicMaterial({ color: '#0d130e', transparent: true, opacity: 0.35, depthWrite: false }),
@@ -149,23 +167,37 @@ export class Player {
     this.velocity.set(0, 0, 0);
     this.facing.set(0, 1);
     this.group.position.set(0, 0, 3.2);
-    this.group.rotation.y = Math.PI;
+    this.yaw = Math.PI;
+    this.group.rotation.set(0, this.yaw, 0);
     this.dashTimer = 0;
     this.dashCooldown = 0;
     this.invulnTimer = 0;
     this.attackCooldown = 0;
     this.swingTimer = 0;
+    this.swingHitPending = false;
     this.hurtFlash = 0;
     this.isMoving = false;
+    this.dead = false;
+    this.distanceWalked = 0;
+    this.stridePhase = 0;
+    this.walkBlend = 0;
+    this.sprintBlend = 0;
+    this.eatTimer = 0;
+    this.pickupTimer = 0;
+    this.hurtTimer = 0;
+    this.deathTimer = 0;
     this.bodyRoot.visible = true;
+    this.bodyRoot.position.set(0, 0, 0);
+    this.bodyRoot.rotation.set(0, 0, 0);
+    this.torsoPivot.rotation.set(0, 0, 0);
+    this.leftLeg.rotation.set(0, 0, 0);
+    this.rightLeg.rotation.set(0, 0, 0);
+    this.leftArm.rotation.set(0, 0, 0);
+    this.rightArm.rotation.set(0, 0, 0);
   }
 
   tryDash(move: THREE.Vector2): boolean {
-    if (
-      this.dashCooldown > 0 ||
-      this.dashTimer > 0 ||
-      this.stamina < CONFIG.player.dashStaminaCost
-    ) {
+    if (this.dead || this.dashCooldown > 0 || this.dashTimer > 0 || this.stamina < CONFIG.player.dashStaminaCost) {
       return false;
     }
     this.dashDir.copy(move);
@@ -180,27 +212,52 @@ export class Player {
   }
 
   tryAttack(): boolean {
-    if (this.attackCooldown > 0) return false;
+    if (this.dead || this.attackCooldown > 0) return false;
     this.attackCooldown = CONFIG.attack.cooldown;
     this.swingTimer = CONFIG.attack.swingDuration;
+    this.swingHitPending = false;
     return true;
   }
 
+  consumeSwingStrike(): boolean {
+    if (!this.swingHitPending) return false;
+    this.swingHitPending = false;
+    return true;
+  }
+
+  triggerPickupAnim(): void {
+    this.pickupTimer = CONFIG.animation.pickupDuration;
+  }
+
   eat(): boolean {
-    if (this.berries <= 0 || (this.hunger >= CONFIG.player.hungerMax && this.health >= CONFIG.player.healthMax)) {
+    if (this.dead || this.berries <= 0 || (this.hunger >= CONFIG.player.hungerMax && this.health >= CONFIG.player.healthMax)) {
       return false;
     }
     this.berries -= 1;
     this.hunger = Math.min(CONFIG.player.hungerMax, this.hunger + CONFIG.resource.eatHunger);
     this.health = Math.min(CONFIG.player.healthMax, this.health + CONFIG.resource.eatHealth);
+    this.eatTimer = CONFIG.animation.eatDuration;
     return true;
   }
 
+  kill(): void {
+    this.health = 0;
+    if (!this.dead) {
+      this.dead = true;
+      this.deathTimer = CONFIG.animation.deathDuration;
+    }
+  }
+
   takeDamage(amount: number): boolean {
-    if (this.invulnTimer > 0 || this.health <= 0) return false;
+    if (this.dead || this.invulnTimer > 0 || this.health <= 0) return false;
     this.health = Math.max(0, this.health - amount);
     this.invulnTimer = CONFIG.player.hitInvuln;
     this.hurtFlash = 0.45;
+    this.hurtTimer = CONFIG.animation.hurtDuration;
+    if (this.health <= 0) {
+      this.dead = true;
+      this.deathTimer = CONFIG.animation.deathDuration;
+    }
     return true;
   }
 
@@ -217,11 +274,22 @@ export class Player {
     this.attackCooldown = Math.max(0, this.attackCooldown - delta);
     this.swingTimer = Math.max(0, this.swingTimer - delta);
     this.hurtFlash = Math.max(0, this.hurtFlash - delta);
+    this.eatTimer = Math.max(0, this.eatTimer - delta);
+    this.pickupTimer = Math.max(0, this.pickupTimer - delta);
+    this.hurtTimer = Math.max(0, this.hurtTimer - delta);
 
-    // Facing follows mouse/movement aim so melee strikes go where the player looks.
+    if (this.dead) {
+      this.velocity.multiplyScalar(Math.max(0, 1 - delta * 10));
+      this.animateDeath(delta);
+      return;
+    }
+
     if (aim.lengthSq() > 0.01) {
       this.facing.copy(aim).normalize();
-      this.group.rotation.y = Math.atan2(this.facing.x, this.facing.y);
+      const targetYaw = Math.atan2(this.facing.x, this.facing.y);
+      const diff = Math.atan2(Math.sin(targetYaw - this.yaw), Math.cos(targetYaw - this.yaw));
+      this.yaw += diff * (1 - Math.exp(-CONFIG.animation.turnRate * delta));
+      this.group.rotation.y = this.yaw;
     }
 
     input.readMovement(this.move);
@@ -255,7 +323,6 @@ export class Player {
     this.velocity.lerp(this.targetVelocity, smoothing);
     this.group.position.addScaledVector(this.velocity, delta);
 
-    // Arena boundary + circular obstacle resolution
     const pos = this.group.position;
     const maxR = CONFIG.arenaRadius - CONFIG.player.radius;
     const distFromCenter = Math.hypot(pos.x, pos.z);
@@ -278,27 +345,114 @@ export class Player {
     }
 
     this.isMoving = this.velocity.lengthSq() > 0.4;
+    this.animateLocomotion(delta, elapsed, wantsSprint);
+    this.animateActions(elapsed);
+  }
 
-    // Procedural movement + swing + hit flash animation
-    const stride = this.isMoving ? Math.sin(elapsed * (wantsSprint ? 14 : 10)) : 0;
-    this.bodyRoot.position.y = Math.abs(stride) * 0.045;
-    this.leftArm.rotation.x = -stride * 0.45;
+  private animateLocomotion(delta: number, elapsed: number, sprinting: boolean): void {
+    const speed = Math.hypot(this.velocity.x, this.velocity.z);
+    const walkTarget = THREE.MathUtils.clamp(speed / CONFIG.animation.walkBlendSpeed, 0, 1);
+    const sprintTarget = THREE.MathUtils.clamp(
+      (speed - CONFIG.animation.walkBlendSpeed) /
+        (CONFIG.animation.sprintBlendSpeed - CONFIG.animation.walkBlendSpeed),
+      0,
+      1,
+    );
+    const blend = 1 - Math.exp(-11 * delta);
+    this.walkBlend += (walkTarget - this.walkBlend) * blend;
+    this.sprintBlend += (sprintTarget - this.sprintBlend) * blend;
 
+    // Stride phase accumulated from actual distance travelled: feet don't slide.
+    this.distanceWalked += speed * delta;
+    this.stridePhase = this.distanceWalked * CONFIG.animation.strideFrequency;
+
+    const forwardX = Math.sin(this.yaw);
+    const forwardZ = Math.cos(this.yaw);
+    const rightX = -forwardZ;
+    const rightZ = forwardX;
+    const forward = speed > 0.05 ? (this.velocity.x * forwardX + this.velocity.z * forwardZ) / speed : 1;
+    const strafe = speed > 0.05 ? (this.velocity.x * rightX + this.velocity.z * rightZ) / speed : 0;
+    const backward = forward < -0.2 ? -1 : 1;
+    const phase = this.stridePhase + (backward < 0 ? Math.PI : 0);
+    const swing = Math.sin(phase) * this.walkBlend;
+    const amp = 0.62 + this.sprintBlend * 0.32;
+
+    this.leftLeg.rotation.x = swing * amp + strafe * 0.16;
+    this.rightLeg.rotation.x = -swing * amp - strafe * 0.16;
+    this.leftLeg.rotation.z = strafe * 0.12;
+    this.rightLeg.rotation.z = -strafe * 0.12;
+    this.leftArm.rotation.x = -swing * (0.42 + this.sprintBlend * 0.22);
+    this.leftArm.rotation.z = 0.06 + this.sprintBlend * 0.08;
+
+    const strideBob = Math.abs(Math.sin(phase)) * this.walkBlend * (0.045 + this.sprintBlend * 0.03);
+    const idleBob = Math.sin(elapsed * 2) * 0.015 * (1 - this.walkBlend);
+    this.bodyRoot.position.y = strideBob + idleBob;
+    this.torsoPivot.rotation.x =
+      (sprinting ? 0.16 : 0.04 * this.walkBlend) + (backward < 0 ? -0.08 : 0);
+    this.torsoPivot.rotation.z = -strafe * 0.08;
+  }
+
+  private animateActions(elapsed: number): void {
+    // Bat swing: wind-up -> strike (damage frame) -> follow-through.
     if (this.swingTimer > 0) {
       const t = 1 - this.swingTimer / CONFIG.attack.swingDuration;
-      // Wind up right, sweep across front, recover
-      this.batPivot.rotation.y = -1.35 + Math.sin(t * Math.PI) * 2.5;
-      this.batPivot.rotation.x = -0.35 - Math.sin(t * Math.PI) * 0.45;
-      this.bodyRoot.rotation.y = -Math.sin(t * Math.PI) * 0.28;
+      if (t >= CONFIG.animation.swingStrikeAt && !this.swingHitPending && !this.strikeFired) {
+        this.swingHitPending = true;
+        this.strikeFired = true;
+      }
+      if (t < 0.3) {
+        const p = t / 0.3;
+        this.rightArm.rotation.set(-0.5 - p * 0.35, 0.5 + p * 0.7, -0.25 - p * 0.3);
+        this.torsoPivot.rotation.y = -p * 0.22;
+      } else if (t < 0.62) {
+        const p = (t - 0.3) / 0.32;
+        this.rightArm.rotation.set(-0.85 + p * 0.8, 1.2 - p * 2.5, -0.55 + p * 0.85);
+        this.torsoPivot.rotation.y = -0.22 + p * 0.44;
+      } else {
+        const p = (t - 0.62) / 0.38;
+        this.rightArm.rotation.set(-0.05 * (1 - p), -1.3 * (1 - p), 0.3 * (1 - p));
+        this.torsoPivot.rotation.y = 0.22 * (1 - p);
+      }
     } else {
-      this.batPivot.rotation.y *= Math.max(0, 1 - delta * 12);
-      this.batPivot.rotation.x *= Math.max(0, 1 - delta * 12);
-      this.bodyRoot.rotation.y *= Math.max(0, 1 - delta * 12);
+      this.strikeFired = false;
+      const relax = Math.max(0, 1 - this.eatTimer / CONFIG.animation.eatDuration);
+      if (this.eatTimer > 0) {
+        const p = Math.sin((1 - relax) * Math.PI);
+        this.leftArm.rotation.x = -1.5 * p;
+        this.leftArm.rotation.z = 0.35 * p;
+        this.torsoPivot.rotation.x += 0.12 * p;
+      } else {
+        this.leftArm.rotation.z += (0.06 - this.leftArm.rotation.z) * relax;
+      }
     }
+
+    // Dodge crouch, pickup bend, hurt recoil.
+    const dodge = this.dashTimer > 0 ? 1 : 0;
+    const pickup = this.pickupTimer > 0 ? Math.sin((this.pickupTimer / CONFIG.animation.pickupDuration) * Math.PI) : 0;
+    const hurt = this.hurtTimer > 0 ? this.hurtTimer / CONFIG.animation.hurtDuration : 0;
+    this.bodyRoot.position.y -= dodge * 0.2 + pickup * 0.12;
+    this.torsoPivot.rotation.x += dodge * 0.35 + pickup * 0.42 - hurt * 0.25;
+    this.leftLeg.rotation.x -= pickup * 0.35;
+    this.rightLeg.rotation.x -= pickup * 0.35;
+    this.rightArm.rotation.x += hurt * 0.5;
 
     const flash = this.hurtFlash > 0 && Math.floor(elapsed * 22) % 2 === 0;
     this.bodyRoot.visible = !flash;
   }
+
+  private animateDeath(delta: number): void {
+    this.deathTimer = Math.max(0, this.deathTimer - delta);
+    const t = 1 - this.deathTimer / CONFIG.animation.deathDuration;
+    this.bodyRoot.rotation.x = -Math.PI * 0.48 * t;
+    this.bodyRoot.position.y = -0.1 * t;
+    this.leftArm.rotation.x = -0.8 * t;
+    this.rightArm.rotation.x = -0.6 * t;
+    this.leftLeg.rotation.x = 0.3 * t;
+    this.rightLeg.rotation.x = -0.2 * t;
+    this.bodyRoot.visible = true;
+  }
+
+  private strikeFired = false;
 
   dispose(): void {
     this.group.traverse((object) => {

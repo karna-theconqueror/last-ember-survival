@@ -21,6 +21,10 @@ export type GameDiagnostics = {
     stamina: number;
     wood: number;
     berries: number;
+    exhausted: boolean;
+    attackCooldown: number;
+    swingTimer: number;
+    swingHitPending: boolean;
   };
   fire: { fuel: number; burning: boolean };
   infected: {

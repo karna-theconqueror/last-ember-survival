@@ -26,55 +26,32 @@ function translated(geometry: THREE.BufferGeometry, x: number, y: number, z: num
   return geometry;
 }
 
-function buildLowerGeometry(): THREE.BufferGeometry {
-  const parts = [
-    translated(new THREE.BoxGeometry(0.2, 0.55, 0.22), -0.16, 0.28, 0),
-    translated(new THREE.BoxGeometry(0.2, 0.55, 0.22), 0.16, 0.28, 0),
-    translated(new THREE.BoxGeometry(0.23, 0.12, 0.32), -0.16, 0.06, 0.05),
-    translated(new THREE.BoxGeometry(0.23, 0.12, 0.32), 0.16, 0.06, 0.05),
-  ];
-  const merged = mergeGeometries(parts, false);
+function merged(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
+  const result = mergeGeometries(parts, false);
   for (const part of parts) part.dispose();
-  if (!merged) throw new Error('Failed to build infected lower geometry');
-  return merged;
-}
-
-function buildUpperGeometry(kind: InfectedKind): THREE.BufferGeometry {
-  const broad = kind === 'brute' ? 1.35 : 1;
-  const armReach = kind === 'runner' ? 0.5 : 0.38;
-  const parts = [
-    translated(new THREE.BoxGeometry(0.56 * broad, 0.72, 0.36), 0, 0.36, 0),
-    translated(new THREE.BoxGeometry(0.18 * broad, 0.56, 0.18), -0.36 * broad, 0.28, armReach),
-    translated(new THREE.BoxGeometry(0.18 * broad, 0.56, 0.18), 0.36 * broad, 0.28, armReach),
-    translated(new THREE.SphereGeometry(0.23, 10, 8), 0, 0.92, 0.08),
-  ];
-  if (kind === 'brute') {
-    parts.push(translated(new THREE.BoxGeometry(0.94, 0.24, 0.44), 0, 0.62, 0));
-  }
-  const merged = mergeGeometries(parts, false);
-  for (const part of parts) part.dispose();
-  if (!merged) throw new Error('Failed to build infected upper geometry');
-  return merged;
-}
-
-function buildEyeGeometry(): THREE.BufferGeometry {
-  const parts = [
-    translated(new THREE.BoxGeometry(0.07, 0.05, 0.04), -0.09, 0.95, 0.28),
-    translated(new THREE.BoxGeometry(0.07, 0.05, 0.04), 0.09, 0.95, 0.28),
-  ];
-  const merged = mergeGeometries(parts, false);
-  for (const part of parts) part.dispose();
-  if (!merged) throw new Error('Failed to build infected eye geometry');
-  return merged;
+  if (!result) throw new Error('Failed to build infected geometry');
+  return result;
 }
 
 const SHARED_GEOMETRY = {
-  lower: buildLowerGeometry(),
-  shambler: buildUpperGeometry('shambler'),
-  runner: buildUpperGeometry('runner'),
-  brute: buildUpperGeometry('brute'),
-  eyes: buildEyeGeometry(),
+  leg: merged([
+    translated(new THREE.BoxGeometry(0.2, 0.55, 0.22), 0, -0.27, 0),
+    translated(new THREE.BoxGeometry(0.23, 0.12, 0.32), 0, -0.52, 0.05),
+  ]),
+  arm: translated(new THREE.BoxGeometry(0.18, 0.56, 0.18), 0, -0.26, 0.1),
+  upper: {
+    shambler: merged([translated(new THREE.BoxGeometry(0.56, 0.72, 0.36), 0, 0.36, 0)]),
+    runner: merged([translated(new THREE.BoxGeometry(0.5, 0.68, 0.34), 0, 0.34, 0)]),
+    brute: merged([
+      translated(new THREE.BoxGeometry(0.76, 0.72, 0.36), 0, 0.36, 0),
+      translated(new THREE.BoxGeometry(0.94, 0.24, 0.44), 0, 0.62, 0),
+    ]),
+  },
   head: new THREE.SphereGeometry(0.19, 8, 6),
+  eyes: merged([
+    translated(new THREE.BoxGeometry(0.07, 0.05, 0.04), -0.09, 0.92, 0.3),
+    translated(new THREE.BoxGeometry(0.07, 0.05, 0.04), 0.09, 0.92, 0.3),
+  ]),
 };
 
 export class Infected {
@@ -97,15 +74,23 @@ export class Infected {
   attackReady = false;
   windupStarted = false;
   dawnBurning = false;
+  spawnTimer = 0;
 
-  private readonly lower: THREE.Mesh;
-  private readonly upper: THREE.Group;
+  private readonly lower = new THREE.Group();
+  private readonly upper = new THREE.Group();
+  private readonly leftLeg = new THREE.Group();
+  private readonly rightLeg = new THREE.Group();
+  private readonly leftArm = new THREE.Group();
+  private readonly rightArm = new THREE.Group();
   private readonly clothMaterial: THREE.MeshStandardMaterial;
   private readonly skinMaterial: THREE.MeshStandardMaterial;
   private readonly eyeMaterial: THREE.MeshBasicMaterial;
   private readonly knockback = new THREE.Vector3();
   private readonly phase: number;
   private readonly scale: number;
+  private readonly broad: number;
+  private distanceWalked = 0;
+  private yaw = 0;
 
   constructor(kind: InfectedKind, phaseSeed: number) {
     const spec = ARCHETYPES[kind];
@@ -118,6 +103,7 @@ export class Infected {
     this.score = spec.score;
     this.scale = spec.scale;
     this.phase = phaseSeed;
+    this.broad = kind === 'brute' ? 1.35 : 1;
 
     this.clothMaterial = new THREE.MeshStandardMaterial({
       color: spec.cloth,
@@ -132,32 +118,51 @@ export class Infected {
     });
     this.eyeMaterial = new THREE.MeshBasicMaterial({ color: spec.eye });
 
-    this.lower = new THREE.Mesh(SHARED_GEOMETRY.lower, this.clothMaterial);
-    this.lower.castShadow = true;
     this.group.add(this.lower);
+    this.lower.position.y = 0.55;
+    this.leftLeg.position.set(0.16, 0, 0);
+    this.rightLeg.position.set(-0.16, 0, 0);
+    this.lower.add(this.leftLeg, this.rightLeg);
+    for (const leg of [this.leftLeg, this.rightLeg]) {
+      const mesh = new THREE.Mesh(SHARED_GEOMETRY.leg, this.clothMaterial);
+      mesh.castShadow = true;
+      leg.add(mesh);
+    }
 
-    this.upper = new THREE.Group();
     this.upper.position.y = 0.55;
     this.group.add(this.upper);
-
-    const torso = new THREE.Mesh(SHARED_GEOMETRY[kind], this.clothMaterial);
+    const torso = new THREE.Mesh(SHARED_GEOMETRY.upper[kind], this.clothMaterial);
     torso.castShadow = true;
     this.upper.add(torso);
 
+    // Arms pivot at shoulders on the torso.
+    this.leftArm.position.set(0.36 * this.broad, 0.56, 0.06);
+    this.rightArm.position.set(-0.36 * this.broad, 0.56, 0.06);
+    this.upper.add(this.leftArm, this.rightArm);
+    for (const arm of [this.leftArm, this.rightArm]) {
+      const mesh = new THREE.Mesh(SHARED_GEOMETRY.arm, this.clothMaterial);
+      mesh.castShadow = true;
+      arm.add(mesh);
+    }
+
+    const head = new THREE.Mesh(SHARED_GEOMETRY.head, this.skinMaterial);
+    head.position.set(0, 0.92, 0.12);
+    head.scale.set(1, 0.85, 0.8);
+    head.castShadow = true;
+    this.upper.add(head);
+
     const eyes = new THREE.Mesh(SHARED_GEOMETRY.eyes, this.eyeMaterial);
     this.upper.add(eyes);
-
-    // Head highlight mesh makes infected readable against dark trees at night.
-    const head = new THREE.Mesh(SHARED_GEOMETRY.head, this.skinMaterial);
-    head.position.set(0, 0.92, 0.16);
-    head.scale.set(1, 0.85, 0.8);
-    this.upper.add(head);
 
     this.group.scale.setScalar(this.scale);
     this.group.visible = false;
   }
 
-  spawn(x: number, z: number, scaling: { hp: number; speed: number; damage: number } = { hp: 1, speed: 1, damage: 1 }): void {
+  spawn(
+    x: number,
+    z: number,
+    scaling: { hp: number; speed: number; damage: number } = { hp: 1, speed: 1, damage: 1 },
+  ): void {
     const spec = ARCHETYPES[this.kind];
     this.maxHp = spec.hp * scaling.hp;
     this.hp = this.maxHp;
@@ -173,14 +178,16 @@ export class Infected {
     this.attackReady = false;
     this.windupStarted = false;
     this.dawnBurning = false;
+    this.distanceWalked = 0;
+    this.spawnTimer = CONFIG.animation.infectedSpawnDuration;
     this.knockback.set(0, 0, 0);
     this.group.position.set(x, 0, z);
     this.group.rotation.set(0, 0, 0);
-    this.group.scale.setScalar(this.scale);
+    this.group.scale.setScalar(this.scale * 0.15);
     this.group.visible = true;
     this.clothMaterial.emissive.set('#000000');
     this.skinMaterial.emissive.set('#000000');
-    this.eyeMaterial.color.set(ARCHETYPES[this.kind].eye);
+    this.eyeMaterial.color.set(spec.eye);
   }
 
   consumeWindupStarted(): boolean {
@@ -203,7 +210,7 @@ export class Infected {
     if (this.hp <= 0) {
       this.alive = false;
       this.dying = true;
-      this.deathTimer = 0.5;
+      this.deathTimer = CONFIG.animation.infectedDeathDuration;
       this.eyeMaterial.color.set('#2b2b2b');
       return true;
     }
@@ -216,31 +223,30 @@ export class Infected {
     target: THREE.Vector3,
     obstacles: CircleObstacle[],
     burnedByFire: boolean,
-  ): boolean {
+  ): void {
     const pos = this.group.position;
 
     if (this.dying) {
-      this.deathTimer -= delta;
+      this.deathTimer = Math.max(0, this.deathTimer - delta);
       pos.addScaledVector(this.knockback, delta);
       this.knockback.multiplyScalar(Math.max(0, 1 - delta * 7));
-      const t = Math.max(0, this.deathTimer / 0.5);
-      this.group.scale.setScalar(this.scale * t);
-      this.group.rotation.z = (1 - t) * 0.9;
+      const t = 1 - this.deathTimer / CONFIG.animation.infectedDeathDuration;
+      this.group.scale.setScalar(this.scale * (1 - t * 0.45));
+      this.group.rotation.x = -t * 1.1;
+      this.group.rotation.z = (this.phase % 2 === 0 ? 1 : -1) * t * 0.4;
+      pos.y = -t * 0.25;
       if (this.deathTimer <= 0) this.group.visible = false;
-      return false;
+      return;
     }
-    if (!this.alive) return false;
+    if (!this.alive) return;
 
     this.hitFlash = Math.max(0, this.hitFlash - delta);
+    this.spawnTimer = Math.max(0, this.spawnTimer - delta);
     if (this.windupTimer <= 0) {
       this.attackCooldown = Math.max(0, this.attackCooldown - delta);
     }
-
-    if (burnedByFire) {
-      this.burnTime += delta;
-    } else {
-      this.burnTime = Math.max(0, this.burnTime - delta * 1.5);
-    }
+    if (burnedByFire) this.burnTime += delta;
+    else this.burnTime = Math.max(0, this.burnTime - delta * 1.5);
 
     const dx = target.x - pos.x;
     const dz = target.z - pos.z;
@@ -254,15 +260,19 @@ export class Infected {
         this.attackCooldown = CONFIG.infected.attackCooldown;
         this.attackReady = true;
       }
-    } else if (withinAttackRange && this.attackCooldown <= 0) {
+    } else if (withinAttackRange && this.attackCooldown <= 0 && this.spawnTimer <= 0) {
       this.windupTimer = CONFIG.infected.windupDuration;
       this.windupStarted = true;
     }
 
-    if (!withinAttackRange && this.windupTimer <= 0) {
+    let moved = 0;
+    if (!withinAttackRange && this.windupTimer <= 0 && this.spawnTimer <= 0) {
       const slow = burnedByFire ? CONFIG.infected.burnSlow : 1;
-      pos.x += ((dx / distance) * this.speed * slow + this.knockback.x) * delta;
-      pos.z += ((dz / distance) * this.speed * slow + this.knockback.z) * delta;
+      const stepX = (dx / distance) * this.speed * slow + this.knockback.x;
+      const stepZ = (dz / distance) * this.speed * slow + this.knockback.z;
+      pos.x += stepX * delta;
+      pos.z += stepZ * delta;
+      moved = Math.hypot(stepX, stepZ) * delta;
     } else {
       pos.x += this.knockback.x * delta;
       pos.z += this.knockback.z * delta;
@@ -282,26 +292,44 @@ export class Infected {
       }
     }
 
-    this.group.rotation.y = Math.atan2(dx, dz);
+    // Smooth turn toward the player.
+    const targetYaw = Math.atan2(dx, dz);
+    const diff = Math.atan2(Math.sin(targetYaw - this.yaw), Math.cos(targetYaw - this.yaw));
+    this.yaw += diff * (1 - Math.exp(-CONFIG.animation.turnRate * 0.7 * delta));
+    this.group.rotation.y = this.yaw;
 
-    const gait = elapsed * (this.kind === 'runner' ? 11 : 5.5) + this.phase;
-    this.upper.rotation.z = Math.sin(gait) * (this.kind === 'runner' ? 0.08 : 0.16);
+    // Spawn rise, distance-driven walk cycle and attack wind-up.
+    const spawnProgress = 1 - this.spawnTimer / CONFIG.animation.infectedSpawnDuration;
+    this.group.scale.setScalar(this.scale * (0.15 + 0.85 * THREE.MathUtils.smoothstep(spawnProgress, 0, 1)));
+    const rise = this.spawnTimer > 0 ? -(1 - spawnProgress) * 0.65 : 0;
+
+    this.distanceWalked += moved;
+    const stride = Math.sin(this.distanceWalked * CONFIG.animation.strideFrequency + this.phase);
+    const strideAmp = Math.min(1, moved / Math.max(0.001, this.speed * delta)) * 0.6;
+    this.leftLeg.rotation.x = stride * strideAmp;
+    this.rightLeg.rotation.x = -stride * strideAmp;
+    this.upper.rotation.z = stride * strideAmp * 0.22;
     this.upper.rotation.x = this.kind === 'runner' ? 0.32 : this.kind === 'brute' ? 0.16 : 0.22;
-    this.lower.rotation.x = Math.sin(gait) * 0.28;
-    pos.y = Math.abs(Math.sin(gait)) * 0.05;
+    this.leftArm.rotation.x = (this.kind === 'runner' ? -0.6 : -0.3) - stride * strideAmp * 0.3;
+    this.rightArm.rotation.x = (this.kind === 'runner' ? -0.6 : -0.3) + stride * strideAmp * 0.3;
+    pos.y = rise + Math.abs(stride) * strideAmp * 0.05;
 
     if (this.windupTimer > 0) {
-      const progress = 1 - this.windupTimer / CONFIG.infected.windupDuration;
-      this.upper.rotation.x = -0.5 - progress * 0.4;
-      this.upper.rotation.z = 0;
+      const windup = 1 - this.windupTimer / CONFIG.infected.windupDuration;
+      this.leftArm.rotation.x = -1.3 - windup * 0.9;
+      this.rightArm.rotation.x = -1.3 - windup * 0.9;
+      this.leftArm.rotation.z = 0.18 * windup;
+      this.rightArm.rotation.z = -0.18 * windup;
+      this.upper.rotation.x = -0.35 * windup;
       this.eyeMaterial.color.set('#ffe89e');
     } else {
+      this.leftArm.rotation.z = 0;
+      this.rightArm.rotation.z = 0;
       this.eyeMaterial.color.set(ARCHETYPES[this.kind].eye);
     }
 
     const burning = this.burnTime > 0.05 || this.dawnBurning;
-    const flash = this.hitFlash > 0;
-    if (flash) {
+    if (this.hitFlash > 0) {
       this.clothMaterial.emissive.set('#ffffff');
       this.skinMaterial.emissive.set('#ffffff');
     } else if (burning) {
@@ -312,8 +340,6 @@ export class Infected {
       this.clothMaterial.emissive.set('#000000');
       this.skinMaterial.emissive.set('#000000');
     }
-
-    return withinAttackRange;
   }
 
   dispose(): void {
