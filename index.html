@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#111815" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23131815'/%3E%3Cpath d='M32 10c8 12 14 18 14 27a14 14 0 0 1-28 0c0-9 6-15 14-27z' fill='%23ff7a3d'/%3E%3Cpath d='M32 25c4 7 7 11 7 16a7 7 0 0 1-14 0c0-5 3-9 7-16z' fill='%23ffd06b'/%3E%3C/svg%3E"
+    />
+    <title>Last Ember — 3D Survival</title>
+  </head>
+  <body>
+    <main id="app">
+      <canvas id="game-canvas" aria-label="Playable 3D survival game canvas"></canvas>
+      <div id="damage-vignette" aria-hidden="true"></div>
+      <div id="night-vignette" aria-hidden="true"></div>
+
+      <section id="hud" aria-live="polite">
+        <div id="phase-panel" class="panel">
+          <div class="panel-top">
+            <span id="day-value" class="day-label">DAY 1</span>
+            <span id="phase-badge" class="badge day">SCAVENGE</span>
+          </div>
+          <div class="phase-track"><div id="phase-fill"></div></div>
+          <div class="phase-foot">
+            <span id="phase-timer">00:32</span>
+            <span id="wave-info">Wood &amp; berries</span>
+          </div>
+        </div>
+
+        <div class="hud-right">
+          <div id="score-panel" class="panel compact">
+            <div class="stat"><span>SCORE</span><strong id="score-value">0</strong></div>
+            <div class="stat"><span>KILLS</span><strong id="kills-value">0</strong></div>
+            <div class="stat"><span>BEST</span><strong id="best-value">0</strong></div>
+          </div>
+          <div class="hud-buttons">
+            <button id="mute-button" type="button" title="Toggle sound" aria-label="Toggle sound">♪</button>
+            <button id="pause-button" type="button" title="Pause" aria-label="Pause">II</button>
+          </div>
+        </div>
+      </section>
+
+      <section id="vitals" aria-label="Survivor vitals">
+        <div class="bar-row">
+          <span class="bar-label">HEALTH</span>
+          <div class="bar-track"><div id="health-fill" class="bar-fill health"></div></div>
+          <span id="health-num" class="bar-num">100</span>
+        </div>
+        <div class="bar-row">
+          <span class="bar-label">HUNGER</span>
+          <div class="bar-track"><div id="hunger-fill" class="bar-fill hunger"></div></div>
+          <span id="hunger-num" class="bar-num">100</span>
+        </div>
+        <div class="bar-row">
+          <span class="bar-label">STAMINA</span>
+          <div class="bar-track"><div id="stamina-fill" class="bar-fill stamina"></div></div>
+          <span id="stamina-num" class="bar-num">100</span>
+        </div>
+        <div class="bar-row">
+          <span class="bar-label">FIRE</span>
+          <div class="bar-track"><div id="fire-fill" class="bar-fill fire"></div></div>
+          <span id="fire-num" class="bar-num">78</span>
+        </div>
+        <div class="inventory">
+          <div class="chip"><span class="chip-icon wood"></span> WOOD <strong id="wood-value">0</strong></div>
+          <div class="chip"><span class="chip-icon berry"></span> BERRIES <strong id="berries-value">0</strong></div>
+        </div>
+      </section>
+
+      <div id="status-line" role="status">Gather wood and berries before nightfall</div>
+
+      <div id="touch-controls" aria-hidden="true">
+        <div id="touch-stick"><div id="touch-knob"></div></div>
+        <div class="touch-actions">
+          <button id="eat-button" class="small" type="button">EAT</button>
+          <button id="dash-button" class="small" type="button">DASH</button>
+          <button id="attack-button" type="button">HIT</button>
+        </div>
+      </div>
+
+      <div id="overlay" class="overlay">
+        <div class="overlay-card">
+          <p class="eyebrow">A SMALL 3D SURVIVAL GAME</p>
+          <h1 id="overlay-title">LAST EMBER</h1>
+          <p id="overlay-subtitle" class="subtitle">
+            Scavenge the woods by day. Hold the campfire against the infected by night.
+          </p>
+          <div id="overlay-stats" class="overlay-stats hidden"></div>
+          <div id="overlay-controls" class="controls">
+            <div><kbd>W A S D</kbd> Move</div>
+            <div><kbd>Mouse</kbd> Aim</div>
+            <div><kbd>Click</kbd> / <kbd>J</kbd> Swing bat</div>
+            <div><kbd>Shift</kbd> Sprint</div>
+            <div><kbd>Space</kbd> Dodge</div>
+            <div><kbd>Q</kbd> Eat berries</div>
+            <div><kbd>Walk to fire</kbd> Feed wood</div>
+            <div><kbd>P</kbd> Pause · <kbd>R</kbd> Restart</div>
+          </div>
+          <button id="primary-button" type="button">START SURVIVING</button>
+          <button id="secondary-button" class="secondary hidden" type="button">CONTINUE ENDLESS</button>
+          <p class="footnote">Survive 3 nights to win · Fire burns infected back</p>
+        </div>
+      </div>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

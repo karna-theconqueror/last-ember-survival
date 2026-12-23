@@ -1,0 +1,357 @@
+import * as THREE from 'three';
+import { CONFIG } from '../game/config';
+import type { CircleObstacle } from '../entities/Player';
+
+const DAY_SKY = new THREE.Color('#89a7a0');
+const NIGHT_SKY = new THREE.Color('#162238');
+const DAY_FOG = new THREE.Color('#8ea99f');
+const NIGHT_FOG = new THREE.Color('#1a2940');
+const DAY_SUN = new THREE.Color('#fff0c7');
+const NIGHT_MOON = new THREE.Color('#7fa2d6');
+const DAY_HEMI_SKY = new THREE.Color('#d8efe2');
+const NIGHT_HEMI_SKY = new THREE.Color('#2b3e63');
+const DAY_HEMI_GROUND = new THREE.Color('#3f4a35');
+const NIGHT_HEMI_GROUND = new THREE.Color('#141b22');
+
+export class World {
+  readonly group = new THREE.Group();
+  readonly obstacles: CircleObstacle[] = [];
+
+  private readonly hemi: THREE.HemisphereLight;
+  private readonly sun: THREE.DirectionalLight;
+  private readonly stars: THREE.Points;
+  private readonly starMaterial: THREE.PointsMaterial;
+  private readonly moon: THREE.Mesh;
+  private readonly moonMaterial: THREE.MeshBasicMaterial;
+  private readonly fog: THREE.Fog;
+  private readonly disposables: Array<THREE.BufferGeometry | THREE.Material | THREE.Texture> = [];
+
+  constructor(private readonly scene: THREE.Scene, rng: () => number) {
+    this.fog = new THREE.Fog(DAY_FOG.clone(), 26, 68);
+    scene.background = DAY_SKY.clone();
+    scene.fog = this.fog;
+
+    this.hemi = new THREE.HemisphereLight(DAY_HEMI_SKY.clone(), DAY_HEMI_GROUND.clone(), 1.5);
+    scene.add(this.hemi);
+
+    this.sun = new THREE.DirectionalLight(DAY_SUN.clone(), 2.4);
+    this.sun.position.set(-14, 20, 10);
+    this.sun.castShadow = true;
+    this.sun.shadow.mapSize.set(2048, 2048);
+    this.sun.shadow.camera.near = 1;
+    this.sun.shadow.camera.far = 65;
+    this.sun.shadow.camera.left = -26;
+    this.sun.shadow.camera.right = 26;
+    this.sun.shadow.camera.top = 26;
+    this.sun.shadow.camera.bottom = -26;
+    this.sun.shadow.bias = -0.0006;
+    scene.add(this.sun);
+
+    this.createGround(rng);
+    this.createForest(rng);
+    this.createInnerProps(rng);
+    this.createPerimeter(rng);
+
+    // Starfield and moon
+    const starCount = 190;
+    const starPositions = new Float32Array(starCount * 3);
+    for (let i = 0; i < starCount; i += 1) {
+      const angle = rng() * Math.PI * 2;
+      const radius = 30 + rng() * 22;
+      starPositions[i * 3] = Math.cos(angle) * radius;
+      starPositions[i * 3 + 1] = 22 + rng() * 24;
+      starPositions[i * 3 + 2] = Math.sin(angle) * radius;
+    }
+    const starGeo = new THREE.BufferGeometry();
+    starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
+    this.starMaterial = new THREE.PointsMaterial({
+      color: '#e9f1ff',
+      size: 0.32,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    });
+    this.stars = new THREE.Points(starGeo, this.starMaterial);
+    scene.add(this.stars);
+
+    this.moonMaterial = new THREE.MeshBasicMaterial({
+      color: '#dce8ff',
+      transparent: true,
+      opacity: 0,
+      fog: false,
+    });
+    this.moon = new THREE.Mesh(new THREE.SphereGeometry(2.2, 16, 12), this.moonMaterial);
+    this.moon.position.set(-24, 27, -30);
+    scene.add(this.moon);
+
+    this.disposables.push(starGeo, this.starMaterial, this.moon.geometry, this.moonMaterial);
+    scene.add(this.group);
+  }
+
+  setNightFactor(factor: number): void {
+    const t = THREE.MathUtils.clamp(factor, 0, 1);
+    (this.scene.background as THREE.Color).copy(DAY_SKY).lerp(NIGHT_SKY, t);
+    this.fog.color.copy(DAY_FOG).lerp(NIGHT_FOG, t);
+    this.fog.near = 26 - t * 10;
+    this.fog.far = 68 - t * 22;
+    this.sun.color.copy(DAY_SUN).lerp(NIGHT_MOON, t);
+    this.sun.intensity = 2.4 - t * 1.5;
+    this.sun.position.set(-14 + t * 22, 20 - t * 2, 10 - t * 6);
+    this.hemi.color.copy(DAY_HEMI_SKY).lerp(NIGHT_HEMI_SKY, t);
+    this.hemi.groundColor.copy(DAY_HEMI_GROUND).lerp(NIGHT_HEMI_GROUND, t);
+    this.hemi.intensity = 1.5 - t * 0.72;
+    this.starMaterial.opacity = Math.max(0, (t - 0.35) / 0.65) * 0.85;
+    this.moonMaterial.opacity = Math.max(0, (t - 0.3) / 0.7) * 0.95;
+  }
+
+  private createGround(rng: () => number): void {
+    const size = 512;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Could not create ground texture context.');
+    ctx.fillStyle = '#3b4a35';
+    ctx.fillRect(0, 0, size, size);
+
+    for (let i = 0; i < 5200; i += 1) {
+      const x = rng() * size;
+      const y = rng() * size;
+      const r = 1 + rng() * 5;
+      const shade = Math.floor(50 + rng() * 45);
+      ctx.fillStyle = `rgba(${shade - 6}, ${shade + 12}, ${shade - 14}, ${0.12 + rng() * 0.18})`;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    for (let i = 0; i < 700; i += 1) {
+      const x = rng() * size;
+      const y = rng() * size;
+      ctx.strokeStyle = `rgba(120, 140, 80, ${0.08 + rng() * 0.12})`;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + (rng() - 0.5) * 8, y - 4 - rng() * 8);
+      ctx.stroke();
+    }
+
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.wrapS = THREE.RepeatWrapping;
+    texture.wrapT = THREE.RepeatWrapping;
+    texture.repeat.set(10, 10);
+    this.disposables.push(texture);
+
+    const groundGeo = new THREE.PlaneGeometry(110, 110);
+    const groundMat = new THREE.MeshStandardMaterial({
+      map: texture,
+      roughness: 0.95,
+      metalness: 0,
+    });
+    const ground = new THREE.Mesh(groundGeo, groundMat);
+    ground.rotation.x = -Math.PI / 2;
+    ground.receiveShadow = true;
+    this.group.add(ground);
+    this.disposables.push(groundGeo, groundMat);
+
+    // Worn earth clearing around the campfire
+    const dirtCanvas = document.createElement('canvas');
+    dirtCanvas.width = 256;
+    dirtCanvas.height = 256;
+    const dctx = dirtCanvas.getContext('2d');
+    if (!dctx) throw new Error('Could not create clearing texture context.');
+    const grad = dctx.createRadialGradient(128, 128, 12, 128, 128, 128);
+    grad.addColorStop(0, 'rgba(94, 75, 52, 0.78)');
+    grad.addColorStop(0.55, 'rgba(84, 74, 52, 0.52)');
+    grad.addColorStop(1, 'rgba(70, 78, 52, 0)');
+    dctx.fillStyle = grad;
+    dctx.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 900; i += 1) {
+      const x = rng() * 256;
+      const y = rng() * 256;
+      const shade = Math.floor(60 + rng() * 50);
+      dctx.fillStyle = `rgba(${shade}, ${shade - 10}, ${shade - 22}, 0.18)`;
+      dctx.fillRect(x, y, 2 + rng() * 3, 2 + rng() * 3);
+    }
+    const dirtTexture = new THREE.CanvasTexture(dirtCanvas);
+    dirtTexture.colorSpace = THREE.SRGBColorSpace;
+    const dirtGeo = new THREE.CircleGeometry(CONFIG.arenaRadius + 1.5, 48);
+    const dirtMat = new THREE.MeshStandardMaterial({
+      map: dirtTexture,
+      transparent: true,
+      roughness: 0.96,
+      depthWrite: false,
+    });
+    const dirt = new THREE.Mesh(dirtGeo, dirtMat);
+    dirt.rotation.x = -Math.PI / 2;
+    dirt.position.y = 0.008;
+    dirt.receiveShadow = true;
+    this.group.add(dirt);
+    this.disposables.push(dirtTexture, dirtGeo, dirtMat);
+  }
+
+  private createForest(rng: () => number): void {
+    const treeCount = 150;
+    const trunkGeo = new THREE.CylinderGeometry(0.18, 0.3, 2.3, 6);
+    const lowerGeo = new THREE.ConeGeometry(1.35, 3.1, 7);
+    const upperGeo = new THREE.ConeGeometry(0.95, 2.6, 7);
+    const trunkMat = new THREE.MeshStandardMaterial({ color: '#4b3524', roughness: 0.95, flatShading: true });
+    const foliageMat = new THREE.MeshStandardMaterial({ color: '#254632', roughness: 0.94, flatShading: true });
+    const foliageTopMat = new THREE.MeshStandardMaterial({ color: '#2f563a', roughness: 0.92, flatShading: true });
+
+    const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, treeCount);
+    const lowers = new THREE.InstancedMesh(lowerGeo, foliageMat, treeCount);
+    const uppers = new THREE.InstancedMesh(upperGeo, foliageTopMat, treeCount);
+    trunks.castShadow = true;
+    lowers.castShadow = true;
+    uppers.castShadow = true;
+    lowers.receiveShadow = true;
+
+    const dummy = new THREE.Object3D();
+    const tint = new THREE.Color();
+    for (let i = 0; i < treeCount; i += 1) {
+      const angle = rng() * Math.PI * 2;
+      const radius = CONFIG.arenaRadius + 1.5 + rng() * 24;
+      const x = Math.cos(angle) * radius;
+      const z = Math.sin(angle) * radius;
+      const scale = 0.8 + rng() * 0.95;
+
+      dummy.position.set(x, 1.1 * scale, z);
+      dummy.scale.setScalar(scale);
+      dummy.rotation.set(0, rng() * Math.PI * 2, 0);
+      dummy.updateMatrix();
+      trunks.setMatrixAt(i, dummy.matrix);
+
+      dummy.position.set(x, 2.85 * scale, z);
+      dummy.updateMatrix();
+      lowers.setMatrixAt(i, dummy.matrix);
+
+      dummy.position.set(x, 4.4 * scale, z);
+      dummy.updateMatrix();
+      uppers.setMatrixAt(i, dummy.matrix);
+
+      tint.setHSL(0.34 + rng() * 0.06, 0.28 + rng() * 0.14, 0.16 + rng() * 0.1);
+      lowers.setColorAt(i, tint);
+      uppers.setColorAt(i, tint.clone().offsetHSL(0, 0, 0.03));
+    }
+    trunks.instanceMatrix.needsUpdate = true;
+    lowers.instanceMatrix.needsUpdate = true;
+    uppers.instanceMatrix.needsUpdate = true;
+    if (lowers.instanceColor) lowers.instanceColor.needsUpdate = true;
+    if (uppers.instanceColor) uppers.instanceColor.needsUpdate = true;
+
+    this.group.add(trunks, lowers, uppers);
+    this.disposables.push(
+      trunkGeo, lowerGeo, upperGeo, trunkMat, foliageMat, foliageTopMat,
+    );
+  }
+
+  private createInnerProps(rng: () => number): void {
+    // A handful of landmark trees inside the clearing that shape movement.
+    const innerTreeCount = 9;
+    const trunkGeo = new THREE.CylinderGeometry(0.22, 0.36, 2.6, 7);
+    const canopyGeo = new THREE.ConeGeometry(1.5, 3.6, 8);
+    const trunkMat = new THREE.MeshStandardMaterial({ color: '#573b26', roughness: 0.94, flatShading: true });
+    const canopyMat = new THREE.MeshStandardMaterial({ color: '#30593b', roughness: 0.9, flatShading: true });
+    this.disposables.push(trunkGeo, canopyGeo, trunkMat, canopyMat);
+
+    const placements: Array<[number, number]> = [
+      [-9.5, -8], [9.5, -8.5], [-13, 4.5], [12.8, 5], [-5.5, 12.5], [6, 12], [-14, -2], [14.5, -1], [0, -14],
+    ];
+    for (let i = 0; i < innerTreeCount; i += 1) {
+      const [bx, bz] = placements[i];
+      const x = bx + (rng() - 0.5) * 1.2;
+      const z = bz + (rng() - 0.5) * 1.2;
+      const scale = 0.85 + rng() * 0.35;
+      const tree = new THREE.Group();
+      tree.position.set(x, 0, z);
+      tree.scale.setScalar(scale);
+
+      const trunk = new THREE.Mesh(trunkGeo, trunkMat);
+      trunk.position.y = 1.3;
+      trunk.castShadow = true;
+      trunk.receiveShadow = true;
+      tree.add(trunk);
+
+      const canopy = new THREE.Mesh(canopyGeo, canopyMat);
+      canopy.position.y = 3.7;
+      canopy.castShadow = true;
+      tree.add(canopy);
+
+      const canopy2 = new THREE.Mesh(canopyGeo, canopyMat);
+      canopy2.position.y = 5.1;
+      canopy2.scale.setScalar(0.7);
+      canopy2.castShadow = true;
+      tree.add(canopy2);
+
+      this.group.add(tree);
+      this.obstacles.push({ x, z, radius: 0.62 * scale });
+    }
+
+    // Boulders
+    const rockGeo = new THREE.DodecahedronGeometry(1, 0);
+    const rockMat = new THREE.MeshStandardMaterial({ color: '#6a6e68', roughness: 0.95, flatShading: true });
+    this.disposables.push(rockGeo, rockMat);
+    const rockPlaces: Array<[number, number, number]> = [
+      [-6.8, -5.2, 0.7], [7.2, -4.6, 0.85], [-10.5, 8.2, 0.9], [9.8, 9.4, 0.75],
+      [3.2, -10.8, 0.65], [-2.6, 9.8, 0.6], [14, -7, 1.0], [-15, -8, 0.8],
+    ];
+    for (const [x, z, scale] of rockPlaces) {
+      const rock = new THREE.Mesh(rockGeo, rockMat);
+      rock.position.set(x, 0.4 * scale, z);
+      rock.scale.set(scale * 1.2, scale * 0.72, scale);
+      rock.rotation.set(rng() * 0.4, rng() * Math.PI * 2, rng() * 0.3);
+      rock.castShadow = true;
+      rock.receiveShadow = true;
+      this.group.add(rock);
+      this.obstacles.push({ x, z, radius: scale * 0.95 });
+    }
+
+    // Grass tufts, instanced for cheap ground detail
+    const tuftCount = 220;
+    const tuftGeo = new THREE.ConeGeometry(0.11, 0.42, 3);
+    const tuftMat = new THREE.MeshStandardMaterial({ color: '#587446', roughness: 0.95, flatShading: true });
+    const tufts = new THREE.InstancedMesh(tuftGeo, tuftMat, tuftCount);
+    const dummy = new THREE.Object3D();
+    for (let i = 0; i < tuftCount; i += 1) {
+      const angle = rng() * Math.PI * 2;
+      const radius = 2.8 + Math.sqrt(rng()) * (CONFIG.arenaRadius - 3);
+      dummy.position.set(Math.cos(angle) * radius, 0.2, Math.sin(angle) * radius);
+      dummy.rotation.set((rng() - 0.5) * 0.3, rng() * Math.PI * 2, (rng() - 0.5) * 0.3);
+      dummy.scale.set(0.7 + rng() * 0.8, 0.65 + rng() * 0.9, 0.7 + rng() * 0.8);
+      dummy.updateMatrix();
+      tufts.setMatrixAt(i, dummy.matrix);
+    }
+    tufts.instanceMatrix.needsUpdate = true;
+    this.group.add(tufts);
+    this.disposables.push(tuftGeo, tuftMat);
+  }
+
+  private createPerimeter(rng: () => number): void {
+    // Broken timber palisade marks the edge of the safe clearing.
+    const postGeo = new THREE.BoxGeometry(0.24, 1.45, 0.24);
+    const postMat = new THREE.MeshStandardMaterial({ color: '#4f3926', roughness: 0.95 });
+    const count = 64;
+    const posts = new THREE.InstancedMesh(postGeo, postMat, count);
+    posts.castShadow = true;
+    posts.receiveShadow = true;
+    const dummy = new THREE.Object3D();
+    for (let i = 0; i < count; i += 1) {
+      const angle = (i / count) * Math.PI * 2;
+      const r = CONFIG.arenaRadius + 0.5 + (rng() - 0.5) * 0.25;
+      dummy.position.set(Math.cos(angle) * r, 0.66, Math.sin(angle) * r);
+      dummy.rotation.set(0, -angle + (rng() - 0.5) * 0.18, (rng() - 0.5) * 0.08);
+      dummy.scale.set(1, 0.8 + rng() * 0.45, 1);
+      dummy.updateMatrix();
+      posts.setMatrixAt(i, dummy.matrix);
+    }
+    posts.instanceMatrix.needsUpdate = true;
+    this.group.add(posts);
+    this.disposables.push(postGeo, postMat);
+  }
+
+  dispose(): void {
+    for (const item of this.disposables) item.dispose();
+    this.scene.remove(this.group, this.hemi, this.sun, this.stars, this.moon);
+  }
+}
