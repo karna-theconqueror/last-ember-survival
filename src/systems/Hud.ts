@@ -28,6 +28,7 @@ export class Hud {
   private readonly nightVignette: HTMLElement;
   private readonly overlay: HTMLElement;
   private lastToast = '';
+  private readonly reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   constructor(callbacks: {
     onPrimary: () => void;
@@ -109,6 +110,7 @@ export class Hud {
   }
 
   flashDamage(intensity = 1): void {
+    if (this.reducedMotion) return;
     this.vignette.style.opacity = String(Math.min(1, intensity));
     this.vignette.animate(
       [{ opacity: Math.min(1, intensity) }, { opacity: 0 }],
@@ -118,6 +120,7 @@ export class Hud {
   }
 
   flashStatus(color = '#f5b24c'): void {
+    if (this.reducedMotion) return;
     this.el['status-line'].animate(
       [
         { borderLeftColor: color },
@@ -136,6 +139,7 @@ export class Hud {
   }
 
   pulseHunger(): void {
+    if (this.reducedMotion) return;
     this.el['hunger-fill'].animate(
       [{ filter: 'brightness(1)' }, { filter: 'brightness(2.2) saturate(1.8)' }, { filter: 'brightness(1)' }],
       { duration: 450, easing: 'ease-out' },

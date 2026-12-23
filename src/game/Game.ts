@@ -70,7 +70,7 @@ export class Game {
   private coldTickTimer = 0;
   private rng = createSeededRandom(1);
   private pausedForScreenshot = false;
-  private reducedMotion = false;
+  private reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     this.renderer = createRenderer(canvas);
@@ -119,6 +119,8 @@ export class Game {
 
     window.addEventListener('blur', this.onWindowBlur);
     document.addEventListener('visibilitychange', this.onVisibilityChange);
+    canvas.addEventListener('webglcontextlost', this.onContextLost);
+    canvas.addEventListener('webglcontextrestored', this.onContextRestored);
 
     this.resetRun(false);
     this.phase = 'menu';
@@ -144,10 +146,28 @@ export class Game {
     if (document.hidden) this.onWindowBlur();
   };
 
+  private readonly onContextLost = (event: Event) => {
+    event.preventDefault();
+    this.showWebglError('The graphics context was lost. Wait for recovery or reload the page.');
+  };
+
+  private readonly onContextRestored = () => {
+    document.getElementById('webgl-error')?.classList.add('hidden');
+  };
+
+  private showWebglError(message: string): void {
+    const panel = document.getElementById('webgl-error');
+    const text = document.getElementById('webgl-error-message');
+    if (text) text.textContent = message;
+    panel?.classList.remove('hidden');
+  }
+
   dispose(): void {
     this.loop.stop();
     window.removeEventListener('blur', this.onWindowBlur);
     document.removeEventListener('visibilitychange', this.onVisibilityChange);
+    this.canvas.removeEventListener('webglcontextlost', this.onContextLost);
+    this.canvas.removeEventListener('webglcontextrestored', this.onContextRestored);
     this.input.dispose();
     this.audio.dispose();
     this.debugTools.dispose();
@@ -465,6 +485,23 @@ export class Game {
     }
 
     this.separateInfected();
+    this.resolvePlayerInfectedOverlap();
+  }
+
+  private resolvePlayerInfectedOverlap(): void {
+    const playerPos = this.player.group.position;
+    for (const enemy of this.infected) {
+      if (!enemy.alive) continue;
+      const dx = playerPos.x - enemy.group.position.x;
+      const dz = playerPos.z - enemy.group.position.z;
+      const minDist = CONFIG.player.radius + enemy.radius + 0.15;
+      const d2 = dx * dx + dz * dz;
+      if (d2 >= minDist * minDist || d2 < 0.00001) continue;
+      const d = Math.sqrt(d2);
+      const push = minDist - d;
+      playerPos.x += (dx / d) * push;
+      playerPos.z += (dz / d) * push;
+    }
   }
 
   private separateInfected(): void {
@@ -757,6 +794,7 @@ export class Game {
   }
 
   private publishDiagnostics(): void {
+    if (!import.meta.env.DEV) return;
     const info = this.renderer.info;
     const dpr = Math.min(window.devicePixelRatio || 1, this.tuning.maxDpr);
     const diagnostics: GameDiagnostics = {
@@ -807,6 +845,7 @@ export class Game {
   }
 
   private installTestHooks(): void {
+    if (!import.meta.env.DEV) return;
     window.__THREE_GAME_TEST_HOOKS__ = {
       seed: (value: number) => {
         this.rng = createSeededRandom(value);

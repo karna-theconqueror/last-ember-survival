@@ -74,6 +74,7 @@ const SHARED_GEOMETRY = {
   runner: buildUpperGeometry('runner'),
   brute: buildUpperGeometry('brute'),
   eyes: buildEyeGeometry(),
+  head: new THREE.SphereGeometry(0.19, 8, 6),
 };
 
 export class Infected {
@@ -147,7 +148,7 @@ export class Infected {
     this.upper.add(eyes);
 
     // Head highlight mesh makes infected readable against dark trees at night.
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.19, 8, 6), this.skinMaterial);
+    const head = new THREE.Mesh(SHARED_GEOMETRY.head, this.skinMaterial);
     head.position.set(0, 0.92, 0.16);
     head.scale.set(1, 0.85, 0.8);
     this.upper.add(head);

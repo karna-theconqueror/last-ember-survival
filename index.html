@@ -16,7 +16,7 @@
       <div id="damage-vignette" aria-hidden="true"></div>
       <div id="night-vignette" aria-hidden="true"></div>
 
-      <section id="hud" aria-live="polite">
+      <section id="hud">
         <div id="phase-panel" class="panel">
           <div class="panel-top">
             <span id="day-value" class="day-label">DAY 1</span>
@@ -113,6 +113,15 @@
           <button id="primary-button" type="button">START SURVIVING</button>
           <button id="secondary-button" class="secondary hidden" type="button">CONTINUE ENDLESS</button>
           <p class="footnote">Survive 3 nights to win · Fire burns infected back</p>
+        </div>
+      </div>
+      <div id="webgl-error" class="overlay hidden" role="alert">
+        <div class="overlay-card">
+          <p class="eyebrow">GRAPHICS UNAVAILABLE</p>
+          <h1>WEBGL FAILED</h1>
+          <p id="webgl-error-message" class="subtitle">
+            This browser could not start WebGL. Enable hardware acceleration or try another browser.
+          </p>
         </div>
       </div>
     </main>

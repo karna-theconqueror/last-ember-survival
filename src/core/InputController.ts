@@ -214,12 +214,14 @@ export class InputController {
     return target;
   }
 
-  press(action: InputAction, bufferSeconds = 0): void {
+  press(action: InputAction, bufferSeconds = Infinity): void {
     this.pressed.set(action, Math.max(this.pressed.get(action) ?? 0, bufferSeconds));
   }
 
   tick(delta: number): void {
     for (const [action, remaining] of this.pressed) {
+      // Infinity means "stay pressed until consumed"; only timed buffers expire.
+      if (!Number.isFinite(remaining)) continue;
       const next = remaining - delta;
       if (next <= 0) this.pressed.delete(action);
       else this.pressed.set(action, next);
@@ -227,18 +229,13 @@ export class InputController {
   }
 
   consume(action: InputAction): boolean {
-    if ((this.pressed.get(action) ?? 0) <= 0) return false;
+    if (!this.pressed.has(action)) return false;
     this.pressed.delete(action);
     return true;
   }
 
   clearActions(): void {
     this.pressed.clear();
-  }
-
-  getInputSummary(): string {
-    const movement = [...this.keys].join('+');
-    return movement || (this.pointerState.active ? 'touch-stick' : 'idle');
   }
 
   dispose(): void {
