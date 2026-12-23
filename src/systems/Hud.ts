@@ -127,11 +127,20 @@ export class Hud {
   }
 
   setOverlay(kind: OverlayKind, stats?: { days: number; kills: number; score: number; best: number }): void {
-    if (kind === 'none') {
-      this.overlay.classList.add('hidden');
-      return;
+    const shown = kind !== 'none';
+    this.overlay.classList.toggle('hidden', !shown);
+    // Hidden or inactive controls must never be reachable by keyboard focus.
+    for (const id of ['primary-button', 'secondary-button', 'pause-button', 'mute-button']) {
+      const button = this.el[id] as HTMLButtonElement;
+      button.disabled = id.startsWith('primary') || id.startsWith('secondary') ? !shown : shown;
+      button.tabIndex = button.disabled ? -1 : 0;
     }
-    this.overlay.classList.remove('hidden');
+    const touch = document.getElementById('touch-controls');
+    if (touch) {
+      touch.inert = shown;
+      touch.setAttribute('aria-hidden', shown ? 'true' : 'false');
+    }
+    if (!shown) return;
     const title = this.el['overlay-title'];
     const subtitle = this.el['overlay-subtitle'];
     const statsEl = this.el['overlay-stats'];

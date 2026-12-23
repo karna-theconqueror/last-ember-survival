@@ -141,9 +141,11 @@ export class Campfire {
     this.fuel = Math.min(CONFIG.fire.fuelMax, this.fuel + amount);
   }
 
-  update(delta: number, elapsed: number, isNight: boolean): void {
-    const burnRate = isNight ? CONFIG.fire.nightBurn : CONFIG.fire.dayBurn;
-    this.fuel = Math.max(0, this.fuel - burnRate * delta);
+  update(delta: number, elapsed: number, isNight: boolean, consumeFuel = true): void {
+    if (consumeFuel) {
+      const burnRate = isNight ? CONFIG.fire.nightBurn : CONFIG.fire.dayBurn;
+      this.fuel = Math.max(0, this.fuel - burnRate * delta);
+    }
     const power = this.lightStrength;
 
     const flicker = 0.85 + Math.sin(elapsed * 17) * 0.09 + Math.sin(elapsed * 31) * 0.06;

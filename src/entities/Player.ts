@@ -12,6 +12,7 @@ export class Player {
   health = CONFIG.player.healthMax;
   hunger = CONFIG.player.hungerMax;
   stamina = CONFIG.player.staminaMax;
+  exhausted = false;
   wood = 0;
   berries = 0;
 
@@ -142,6 +143,7 @@ export class Player {
     this.health = CONFIG.player.healthMax;
     this.hunger = CONFIG.player.hungerMax;
     this.stamina = CONFIG.player.staminaMax;
+    this.exhausted = false;
     this.wood = 0;
     this.berries = 0;
     this.velocity.set(0, 0, 0);
@@ -159,14 +161,21 @@ export class Player {
   }
 
   tryDash(move: THREE.Vector2): boolean {
-    if (this.dashCooldown > 0 || this.dashTimer > 0 || this.stamina < 18) return false;
+    if (
+      this.dashCooldown > 0 ||
+      this.dashTimer > 0 ||
+      this.stamina < CONFIG.player.dashStaminaCost
+    ) {
+      return false;
+    }
     this.dashDir.copy(move);
     if (this.dashDir.lengthSq() < 0.01) this.dashDir.copy(this.facing);
     else this.dashDir.normalize();
     this.dashTimer = CONFIG.player.dashDuration;
     this.dashCooldown = CONFIG.player.dashCooldown;
     this.invulnTimer = Math.max(this.invulnTimer, CONFIG.player.dashInvuln);
-    this.stamina = Math.max(0, this.stamina - 18);
+    this.stamina = Math.max(0, this.stamina - CONFIG.player.dashStaminaCost);
+    if (this.stamina <= 0) this.exhausted = true;
     return true;
   }
 
@@ -216,12 +225,17 @@ export class Player {
     }
 
     input.readMovement(this.move);
-    const wantsSprint = input.isSprintHeld() && this.move.lengthSq() > 0.05 && this.stamina > 1;
+    if (this.exhausted && this.stamina >= CONFIG.player.staminaRecoverThreshold) {
+      this.exhausted = false;
+    }
+    const wantsSprint =
+      !this.exhausted && input.isSprintHeld() && this.move.lengthSq() > 0.05 && this.stamina > 1;
     const sprintFactor =
       wantsSprint && this.dashTimer <= 0 ? CONFIG.player.sprintSpeed / CONFIG.player.speed : 1;
 
     if (wantsSprint && this.dashTimer <= 0) {
       this.stamina = Math.max(0, this.stamina - CONFIG.player.staminaDrain * delta);
+      if (this.stamina <= 0) this.exhausted = true;
     } else {
       this.stamina = Math.min(
         CONFIG.player.staminaMax,

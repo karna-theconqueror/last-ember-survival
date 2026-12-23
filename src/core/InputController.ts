@@ -8,7 +8,7 @@ type PointerState = {
   radius: number;
 };
 
-export type InputAction = 'attack' | 'dash' | 'eat' | 'pause' | 'restart' | 'feed';
+export type InputAction = 'attack' | 'dash' | 'eat' | 'pause' | 'restart';
 
 export class InputController {
   private readonly keys = new Set<string>();
@@ -30,6 +30,15 @@ export class InputController {
   private readonly aimPoint = new THREE.Vector3();
 
   private readonly onKeyDown = (event: KeyboardEvent) => {
+    // Never hijack browser shortcuts (Ctrl+W, Cmd+R, etc.) or focused UI controls.
+    if (event.ctrlKey || event.metaKey || event.altKey) {
+      this.keys.clear();
+      return;
+    }
+    const target = event.target;
+    if (target instanceof HTMLElement && target.matches('button, input, select, textarea, a')) {
+      return;
+    }
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.code)) {
       event.preventDefault();
     }
@@ -41,8 +50,6 @@ export class InputController {
       this.pressed.add('attack');
     } else if (event.code === 'KeyQ') {
       this.pressed.add('eat');
-    } else if (event.code === 'KeyE') {
-      this.pressed.add('feed');
     } else if (event.code === 'Escape' || event.code === 'KeyP') {
       this.pressed.add('pause');
     } else if (event.code === 'KeyR') {
@@ -51,6 +58,7 @@ export class InputController {
   };
 
   private readonly onKeyUp = (event: KeyboardEvent) => {
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
     this.keys.delete(event.code);
   };
 
@@ -159,11 +167,7 @@ export class InputController {
   }
 
   isSprintHeld(): boolean {
-    return (
-      this.keys.has('ShiftLeft') ||
-      this.keys.has('ShiftRight') ||
-      this.keys.has('ControlLeft')
-    );
+    return this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
   }
 
   /** Mouse ground aim, falling back to the last movement direction. */

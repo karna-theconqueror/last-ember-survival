@@ -136,8 +136,9 @@ export class Game {
     resizeRenderer(this.renderer, this.camera, this.tuning.maxDpr);
     this.visualTime = elapsed;
 
+    const playable = this.isPlayablePhase();
     if (this.input.consume('pause')) {
-      if (this.phase === 'day' || this.phase === 'night' || this.phase === 'dawn') this.togglePause();
+      if (this.paused || playable) this.togglePause();
     }
     if (this.input.consume('restart') && this.phase !== 'menu') {
       this.resetRun(true);
@@ -148,9 +149,10 @@ export class Game {
       return;
     }
 
-    const active = this.phase === 'day' || this.phase === 'night' || this.phase === 'dawn';
-    if (!active || this.paused) {
-      this.campfire.update(delta * 0.35, this.visualTime, false);
+    const active = playable && !this.paused;
+    if (!active) {
+      // Flames keep flickering on menus/overlays without consuming fuel.
+      this.campfire.update(delta * 0.35, this.visualTime, false, false);
       this.vfx.update(delta);
       this.publishDiagnostics();
       return;
@@ -174,6 +176,10 @@ export class Game {
 
   private render(): void {
     this.renderer.render(this.scene, this.camera);
+  }
+
+  private isPlayablePhase(): boolean {
+    return this.phase === 'day' || this.phase === 'night' || this.phase === 'dawn';
   }
 
   private updatePhase(): void {
@@ -303,9 +309,8 @@ export class Game {
 
     this.feedTimer = Math.max(0, this.feedTimer - delta);
     const dist = Math.hypot(this.player.group.position.x, this.player.group.position.z);
-    const wantsManualFeed = this.input.consume('feed');
     if (
-      (dist <= CONFIG.fire.feedRadius || wantsManualFeed) &&
+      dist <= CONFIG.fire.feedRadius &&
       this.player.wood > 0 &&
       fire.fuel < CONFIG.fire.fuelMax - 1 &&
       this.feedTimer <= 0

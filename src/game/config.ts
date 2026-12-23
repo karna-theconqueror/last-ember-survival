@@ -13,6 +13,8 @@ export const CONFIG = {
     staminaMax: 100,
     staminaDrain: 26,
     staminaRegen: 20,
+    staminaRecoverThreshold: 25,
+    dashStaminaCost: 18,
     dashSpeed: 16,
     dashDuration: 0.17,
     dashCooldown: 1.05,

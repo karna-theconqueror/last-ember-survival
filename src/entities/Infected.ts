@@ -220,11 +220,16 @@ export class Infected {
     const dx = target.x - pos.x;
     const dz = target.z - pos.z;
     const distance = Math.hypot(dx, dz) || 1;
-    const slow = burnedByFire ? CONFIG.infected.burnSlow : 1;
-    const moveX = (dx / distance) * this.speed * slow;
-    const moveZ = (dz / distance) * this.speed * slow;
-    pos.x += (moveX + this.knockback.x) * delta;
-    pos.z += (moveZ + this.knockback.z) * delta;
+    const stopDistance = CONFIG.infected.attackRange + CONFIG.player.radius + this.radius * 0.4;
+    const withinAttackRange = distance <= stopDistance;
+    if (!withinAttackRange) {
+      const slow = burnedByFire ? CONFIG.infected.burnSlow : 1;
+      pos.x += ((dx / distance) * this.speed * slow + this.knockback.x) * delta;
+      pos.z += ((dz / distance) * this.speed * slow + this.knockback.z) * delta;
+    } else {
+      pos.x += this.knockback.x * delta;
+      pos.z += this.knockback.z * delta;
+    }
     this.knockback.multiplyScalar(Math.max(0, 1 - delta * 8));
 
     for (const obstacle of obstacles) {
@@ -262,7 +267,7 @@ export class Infected {
       this.skinMaterial.emissive.set('#000000');
     }
 
-    return distance <= CONFIG.infected.attackRange + this.radius * 0.5;
+    return withinAttackRange;
   }
 
   dispose(): void {
