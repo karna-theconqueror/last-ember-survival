@@ -14,7 +14,7 @@ import { Screens } from '../systems/Screens';
 import { VfxSystem } from '../systems/VfxSystem';
 import { World } from '../systems/World';
 import { createSeededRandom } from '../utils/random';
-import { CONFIG, type InfectedKind } from './config';
+import { CAMERA_ANGLE_IDS, CONFIG, type CameraAngleId, type InfectedKind } from './config';
 import {
   CHARACTER_IDS, emptyPerks, drawPerkChoices, loadProgress, saveProgress,
   xpForLevel, characterUnlocked,
@@ -149,6 +149,7 @@ export class Game {
       },
       onPause: () => this.openPause(),
       onRestart: () => this.requestRestart(),
+      onCamera: () => this.cycleCameraAngle(),
     });
 
     this.screens = new Screens({
@@ -273,6 +274,7 @@ export class Game {
     }
     this.restartConfirmTimer = Math.max(0, this.restartConfirmTimer - delta);
     if (this.input.consume('restart') && screen === 'none') this.requestRestart();
+    if (this.input.consume('camera') && screen === 'none') this.cycleCameraAngle();
 
     if (this.pausedForScreenshot || screen !== 'none' || this.paused) {
       if (this.player.dead) this.player.update(delta, elapsed, this.input, this.aim, this.obstacles);
@@ -510,7 +512,30 @@ export class Game {
       .map((id) => CONFIG.characters[id].name);
   }
 
+  private applyCameraAngle(id: CameraAngleId, notify = false): void {
+    const preset = CONFIG.cameras[id] ?? CONFIG.cameras.default;
+    this.progress.cameraAngle = id;
+    this.camera.fov = preset.fov;
+    this.camera.updateProjectionMatrix();
+    this.cameraRig.setOffset(preset.offset);
+    if (this.screens.activeScreen === 'none') {
+      this.cameraRig.snapTo(this.player.group.position);
+    }
+    if (notify) {
+      saveProgress(this.progress);
+      this.hud.showToast(`Camera: ${preset.label}`, '#f5b24c');
+    }
+  }
+
+  private cycleCameraAngle(): void {
+    const current = CAMERA_ANGLE_IDS.indexOf(this.progress.cameraAngle);
+    const next = CAMERA_ANGLE_IDS[(current + 1) % CAMERA_ANGLE_IDS.length];
+    this.applyCameraAngle(next, true);
+    this.screens.setProgress(this.progress);
+  }
+
   private applyPreferences(): void {
+    this.applyCameraAngle(this.progress.cameraAngle);
     this.reducedMotion = this.progress.reducedMotion || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.screenShake = this.progress.screenShake;
     this.tuning.maxDpr = this.progress.quality === 'low' ? 1 : this.progress.quality === 'medium' ? 1.5 : 2;
@@ -1342,6 +1367,9 @@ export class Game {
       xp: this.xp,
       xpNeeded: xpForLevel(this.level),
       character: this.player.character,
+      cameraAngle: this.progress.cameraAngle,
+      cameraFov: this.camera.fov,
+      cameraOffset: this.cameraRig.getOffset(),
       perks: { ...this.perks },
       arrows: this.player.arrows,
       activeArrows: this.arrows.map((arrow) => ({

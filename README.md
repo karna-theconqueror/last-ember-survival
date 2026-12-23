@@ -64,6 +64,7 @@ each run; unlocks, best score and settings persist in local storage.
 | `Space` | DASH | Dodge |
 | `Q` | EAT | Eat berries |
 | Walk to fire | Walk to fire | Feed wood (carry limit 8) |
+| `C` / `◎` | ◎ | Cycle camera angle (Standard, Close, Tactical, Wide) |
 | `P` / `Esc` | II | Pause |
 | `R` (twice) | ↻ (twice) | Confirm restart |
 
@@ -75,7 +76,7 @@ each run; unlocks, best score and settings persist in local storage.
 - Hunger drains continuously; at zero you take starvation damage. Eat berries.
 - Dawn sunlight burns remaining infected without awarding kills or score.
 - Pausing and menus freeze hunger, fire, enemies and timers.
-- Reduced-motion preferences, screen shake, graphics quality, music/effects volume
-  and mute are configurable in Settings.
+- Reduced-motion preferences, screen shake, graphics quality, camera angle,
+  music/effects volume and mute are configurable in Settings.
 
 Licence: to be chosen by the project owner.

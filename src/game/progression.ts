@@ -1,4 +1,4 @@
-import { CONFIG } from './config';
+import { CONFIG, type CameraAngleId } from './config';
 
 export type CharacterId = keyof typeof CONFIG.characters;
 export type PerkId = keyof typeof CONFIG.perks;
@@ -36,6 +36,7 @@ export type PersistentState = {
   quality: 'low' | 'medium' | 'high';
   music: number;
   sfx: number;
+  cameraAngle: CameraAngleId;
 };
 
 const STORAGE_KEY = 'last-ember-progress';
@@ -54,6 +55,7 @@ const DEFAULT_STATE: PersistentState = {
   quality: 'high',
   music: 0.6,
   sfx: 0.8,
+  cameraAngle: 'default',
 };
 
 export function loadProgress(): PersistentState {

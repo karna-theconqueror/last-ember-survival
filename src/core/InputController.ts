@@ -9,7 +9,7 @@ type PointerState = {
   radius: number;
 };
 
-export type InputAction = 'attack' | 'dash' | 'eat' | 'pause' | 'restart';
+export type InputAction = 'attack' | 'dash' | 'eat' | 'pause' | 'restart' | 'camera';
 
 export class InputController {
   private readonly keys = new Set<string>();
@@ -61,6 +61,8 @@ export class InputController {
       this.press('pause');
     } else if (event.code === 'KeyR') {
       this.press('restart');
+    } else if (event.code === 'KeyC') {
+      this.press('camera');
     }
   };
 

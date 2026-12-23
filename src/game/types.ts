@@ -1,3 +1,4 @@
+import type { CameraAngleId } from './config';
 import type { CharacterId, PerkStacks } from './progression';
 
 export type GamePhase = 'menu' | 'day' | 'night' | 'dawn' | 'game-over' | 'victory';
@@ -19,6 +20,9 @@ export type GameDiagnostics = {
   xp: number;
   xpNeeded: number;
   character: CharacterId;
+  cameraAngle: CameraAngleId;
+  cameraFov: number;
+  cameraOffset: [number, number, number];
   perks: PerkStacks;
   arrows: number;
   activeArrows: Array<{ damage: number; speed: number }>;

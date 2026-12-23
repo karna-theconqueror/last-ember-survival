@@ -38,13 +38,14 @@ export class Hud {
     onVolume: (volume: number) => void;
     onPause: () => void;
     onRestart: () => void;
+    onCamera: () => void;
   }) {
     const ids = [
       'day-value', 'phase-badge', 'phase-fill', 'phase-timer', 'wave-info',
       'score-value', 'kills-value', 'best-value', 'health-fill', 'health-num',
       'hunger-fill', 'hunger-num', 'stamina-fill', 'stamina-num', 'fire-fill',
       'fire-num', 'wood-value', 'berries-value', 'status-line', 'damage-vignette',
-      'night-vignette', 'mute-button', 'pause-button', 'restart-button',
+      'night-vignette', 'mute-button', 'pause-button', 'restart-button', 'camera-button',
       'volume-slider', 'level-value', 'xp-fill', 'xp-value',
       'ability-label', 'ability-value', 'arrow-row', 'arrows-value',
       'hud', 'vitals', 'touch-controls',
@@ -60,6 +61,7 @@ export class Hud {
     this.el['mute-button'].addEventListener('click', callbacks.onMute);
     this.el['pause-button'].addEventListener('click', callbacks.onPause);
     this.el['restart-button'].addEventListener('click', callbacks.onRestart);
+    this.el['camera-button'].addEventListener('click', callbacks.onCamera);
     this.el['volume-slider'].addEventListener('input', (event) => {
       const value = Number((event.target as HTMLInputElement).value) / 100;
       callbacks.onVolume(value);

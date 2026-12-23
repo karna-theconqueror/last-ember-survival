@@ -208,6 +208,16 @@ export const CONFIG = {
     captionTimes: [0, 6.5, 13],
     captions: ['The world went quiet.', 'Then the nights began.', 'Keep the last ember alive.'],
   },
+
+  cameras: {
+    default: { label: 'STANDARD', offset: [0, 14.5, 12.5], fov: 50 },
+    close: { label: 'CLOSE', offset: [0, 9.5, 8.5], fov: 52 },
+    high: { label: 'TACTICAL', offset: [0, 22, 5.5], fov: 48 },
+    wide: { label: 'WIDE', offset: [0, 19, 17], fov: 52 },
+  } as const,
 };
+
+export type CameraAngleId = keyof typeof CONFIG.cameras;
+export const CAMERA_ANGLE_IDS: CameraAngleId[] = ['default', 'close', 'high', 'wide'];
 
 export type InfectedKind = 'shambler' | 'runner' | 'brute' | 'boss';

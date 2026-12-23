@@ -59,7 +59,7 @@ export class Screens {
       'victory-stats', 'victory-unlocks', 'confirm-text', 'offscreen-arrows',
       'tutorial-card', 'tutorial-title', 'tutorial-step',
       'setting-music', 'setting-sfx', 'setting-volume', 'setting-quality',
-      'setting-reduced-motion', 'setting-screen-shake',
+      'setting-camera', 'setting-reduced-motion', 'setting-screen-shake',
     ];
     for (const id of ids) {
       const node = document.getElementById(id);
@@ -332,11 +332,12 @@ export class Screens {
       this.progress.sfx = Number((this.el['setting-sfx'] as HTMLInputElement).value) / 100;
       this.progress.volume = Number((this.el['setting-volume'] as HTMLInputElement).value) / 100;
       this.progress.quality = (this.el['setting-quality'] as HTMLSelectElement).value as PersistentState['quality'];
+      this.progress.cameraAngle = (this.el['setting-camera'] as HTMLSelectElement).value as PersistentState['cameraAngle'];
       this.progress.reducedMotion = (this.el['setting-reduced-motion'] as HTMLInputElement).checked;
       this.progress.screenShake = (this.el['setting-screen-shake'] as HTMLInputElement).checked;
       this.callbacks.onSettingsChanged(this.progress);
     };
-    for (const id of ['setting-music', 'setting-sfx', 'setting-volume', 'setting-quality', 'setting-reduced-motion', 'setting-screen-shake']) {
+    for (const id of ['setting-music', 'setting-sfx', 'setting-volume', 'setting-quality', 'setting-camera', 'setting-reduced-motion', 'setting-screen-shake']) {
       this.el[id].addEventListener('input', update);
       this.el[id].addEventListener('change', update);
     }
@@ -347,6 +348,7 @@ export class Screens {
     (this.el['setting-sfx'] as HTMLInputElement).value = String(Math.round(this.progress.sfx * 100));
     (this.el['setting-volume'] as HTMLInputElement).value = String(Math.round(this.progress.volume * 100));
     (this.el['setting-quality'] as HTMLSelectElement).value = this.progress.quality;
+    (this.el['setting-camera'] as HTMLSelectElement).value = this.progress.cameraAngle;
     (this.el['setting-reduced-motion'] as HTMLInputElement).checked = this.progress.reducedMotion;
     (this.el['setting-screen-shake'] as HTMLInputElement).checked = this.progress.screenShake;
   }

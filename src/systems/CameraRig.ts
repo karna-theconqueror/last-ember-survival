@@ -11,6 +11,14 @@ export class CameraRig {
     private readonly offset = new THREE.Vector3(0, 14.5, 12.5),
   ) {}
 
+  setOffset(offset: readonly [number, number, number]): void {
+    this.offset.set(offset[0], offset[1], offset[2]);
+  }
+
+  getOffset(): [number, number, number] {
+    return [this.offset.x, this.offset.y, this.offset.z];
+  }
+
   snapTo(target: THREE.Vector3): void {
     this.desiredPosition.copy(target).add(this.offset);
     this.camera.position.copy(this.desiredPosition);
