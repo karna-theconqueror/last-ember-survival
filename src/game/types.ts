@@ -38,8 +38,10 @@ export type GameDiagnostics = {
   infected: {
     active: number;
     kills: number;
+    nightKills: number;
     nearest: { x: number; z: number } | null;
     boss: boolean;
+    enemies: Array<{ kind: string; hp: number; x: number; z: number }>;
   };
   renderer: {
     calls: number;
@@ -62,4 +64,10 @@ export type GameTestHooks = {
   setPausedForScreenshot: (paused: boolean) => void;
   setReducedMotion: (enabled: boolean) => void;
   hideDebugUi: (hidden: boolean) => void;
+  spawnEnemy: (kind: 'shambler' | 'runner' | 'brute' | 'boss', x: number, z: number) => void;
+  grantProgress: (nights: number, level: number) => void;
+  setPhaseTimer: (seconds: number) => void;
+  damageBoss: (amount: number) => void;
+  setArrows: (count: number) => void;
+  giveWood: (count: number) => void;
 };

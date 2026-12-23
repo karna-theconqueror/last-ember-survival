@@ -196,6 +196,11 @@ export const CONFIG = {
     arrowDamage: 42,
     arrowRange: 17,
     radius: 0.16,
+    craftArrowsWood: 1,
+    craftArrowsCount: 2,
+    droppedArrowLife: 12,
+    recoverRadius: 1.35,
+    meleeDamageMultiplier: 0.45,
   },
 
   intro: {

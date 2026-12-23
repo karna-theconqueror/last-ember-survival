@@ -29,6 +29,7 @@ const BERRY_COUNT = CONFIG.resource.maxBushes;
 type Arrow = {
   mesh: THREE.Mesh;
   velocity: THREE.Vector3;
+  damage: number;
   life: number;
 };
 
@@ -49,6 +50,8 @@ export class Game {
   private readonly infected: Infected[] = [];
   private readonly resources: ResourceNode[] = [];
   private readonly arrows: Arrow[] = [];
+  private readonly droppedArrows: Array<{ mesh: THREE.Mesh; life: number }> = [];
+  private readonly runStartUnlocked = new Set<CharacterId>();
   private readonly arrowGeo = new THREE.CylinderGeometry(0.03, 0.03, 0.8, 5);
   private readonly arrowMat = new THREE.MeshStandardMaterial({ color: '#e8dfc8', roughness: 0.6 });
   private readonly aim = new THREE.Vector2(0, 1);
@@ -98,6 +101,7 @@ export class Game {
   private tutorialStep = 0;
   private tutorialStartDistance = 0;
   private wasBowDrawing = false;
+  private bossHoldNotified = false;
   private rng = createSeededRandom(1);
   private pausedForScreenshot = false;
   private reducedMotion = false;
@@ -401,6 +405,11 @@ export class Game {
   }
 
   private beginRun(withTutorial: boolean): void {
+    this.runStartUnlocked.clear();
+    for (const id of CHARACTER_IDS) {
+      if (characterUnlocked(id, this.progress)) this.runStartUnlocked.add(id);
+    }
+    this.bossHoldNotified = false;
     this.resetRun(true);
     this.tutorialActive = withTutorial;
     this.tutorialStep = 0;
@@ -463,8 +472,6 @@ export class Game {
   private continueFromNightSummary(): void {
     if (!this.endless && this.day >= CONFIG.victoryNights) {
       this.phase = 'victory';
-      this.progress.nightsSurvived = Math.max(this.progress.nightsSurvived, this.day);
-      saveProgress(this.progress);
       this.saveBestScore();
       const unlocks = this.checkUnlocks();
       this.screens.showVictory(this.statSummary(), unlocks);
@@ -485,12 +492,11 @@ export class Game {
   }
 
   private checkUnlocks(): string[] {
-    const before = CHARACTER_IDS.filter((id) => characterUnlocked(id, this.progress));
-    this.progress.nightsSurvived = Math.max(this.progress.nightsSurvived, this.day);
     this.progress.maxLevel = Math.max(this.progress.maxLevel, this.level);
     saveProgress(this.progress);
-    const after = CHARACTER_IDS.filter((id) => characterUnlocked(id, this.progress));
-    return after.filter((id) => !before.includes(id)).map((id) => CONFIG.characters[id].name);
+    return CHARACTER_IDS
+      .filter((id) => characterUnlocked(id, this.progress) && !this.runStartUnlocked.has(id))
+      .map((id) => CONFIG.characters[id].name);
   }
 
   private applyPreferences(): void {
@@ -509,15 +515,23 @@ export class Game {
   private updatePhase(): void {
     if (this.phaseTimer > 0) return;
     if (this.phase === 'day') this.startNight();
-    else if (this.phase === 'night') this.startDawn();
-    else if (this.phase === 'dawn') {
-      this.progress.nightsSurvived = Math.max(this.progress.nightsSurvived, this.day);
-      saveProgress(this.progress);
-      this.showNightSummary();
-    }
+    else if (this.phase === 'night') {
+      if (this.day === CONFIG.victoryNights && this.bossAlive()) {
+        this.phaseTimer = 0;
+        if (!this.bossHoldNotified) {
+          this.bossHoldNotified = true;
+          this.hud.showToast('DEFEAT THE BOSS TO END THE NIGHT', '#ff2244');
+        }
+        return;
+      }
+      this.startDawn();
+    } else if (this.phase === 'dawn') this.showNightSummary();
   }
 
   private showNightSummary(): void {
+    // A night counts as survived only once its dawn has arrived.
+    this.progress.nightsSurvived = Math.max(this.progress.nightsSurvived, this.day);
+    saveProgress(this.progress);
     this.screens.showNightSummary({
       ...this.statSummary(),
       resources: this.nightResources,
@@ -642,26 +656,40 @@ export class Game {
 
   private readonly moveVector = new THREE.Vector2();
 
+  private attackCooldownSeconds(): number {
+    const factor = 1 / (1 + this.perks.attackSpeed * CONFIG.perks.attackSpeed);
+    return Math.max(0.16, CONFIG.attack.cooldown * factor);
+  }
+
   private updateBow(delta: number): void {
     const held = this.input.isAttackHeld();
-    if (held && this.player.arrows > 0 && this.player.attackCooldown <= 0) {
+    if (this.player.arrows <= 0) {
+      this.wasBowDrawing = false;
+      this.player.bowDraw = 0;
+      if (this.input.consume('attack') && this.player.tryAttack()) {
+        this.hud.showToast('Out of arrows — weak melee swing!', '#e8dfc8');
+        if (this.tutorialActive && this.tutorialStep === 4) this.advanceTutorial();
+      }
+      return;
+    }
+    if (held && this.player.attackCooldown <= 0) {
       this.player.bowDraw = Math.min(1, this.player.bowDraw + delta / CONFIG.bow.drawTime);
       this.wasBowDrawing = true;
       return;
     }
     if (this.wasBowDrawing && !held) {
       this.wasBowDrawing = false;
-      if (this.player.bowDraw >= 0.25 && this.player.arrows > 0) {
-        this.fireArrow(0.6 + this.player.bowDraw * 0.4);
-        this.player.attackCooldown = CONFIG.attack.cooldown;
+      if (this.player.bowDraw >= 0.25) {
+        this.fireArrow(0.25 + this.player.bowDraw * 0.75);
+        this.player.attackCooldown = this.attackCooldownSeconds();
         if (this.tutorialActive && this.tutorialStep === 4) this.advanceTutorial();
       }
       this.player.bowDraw = 0;
       return;
     }
     if (this.input.consume('attack')) {
-      this.fireArrow(0.75);
-      this.player.attackCooldown = CONFIG.attack.cooldown;
+      this.fireArrow(0.4);
+      this.player.attackCooldown = this.attackCooldownSeconds();
       if (this.tutorialActive && this.tutorialStep === 4) this.advanceTutorial();
     }
     this.player.bowDraw = Math.max(0, this.player.bowDraw - delta * 3);
@@ -669,6 +697,9 @@ export class Game {
 
   private fireArrow(power: number): void {
     const pos = this.player.group.position;
+    const clamped = Math.min(1, Math.max(0, power));
+    const speed = CONFIG.bow.arrowSpeed * (0.6 + clamped * 0.6);
+    const damage = CONFIG.bow.arrowDamage * (0.5 + clamped * 0.8) * this.player.damageMultiplier;
     const mesh = new THREE.Mesh(this.arrowGeo, this.arrowMat);
     mesh.position.set(pos.x + this.player.facing.x * 0.7, 1.0, pos.z + this.player.facing.y * 0.7);
     mesh.rotation.set(Math.PI / 2, 0, -Math.atan2(this.player.facing.x, this.player.facing.y));
@@ -676,13 +707,13 @@ export class Game {
     this.scene.add(mesh);
     this.arrows.push({
       mesh,
-      velocity: new THREE.Vector3(this.player.facing.x, 0, this.player.facing.y).multiplyScalar(CONFIG.bow.arrowSpeed),
-      life: CONFIG.bow.arrowRange / CONFIG.bow.arrowSpeed,
+      velocity: new THREE.Vector3(this.player.facing.x, 0, this.player.facing.y).multiplyScalar(speed),
+      damage,
+      life: CONFIG.bow.arrowRange / speed,
     });
     this.player.arrows -= 1;
     this.audio.bowShoot();
     this.vfx.ring(mesh.position.x, mesh.position.z, '#e8dfc8', 0.2, 0.9, 0.18);
-    void power;
   }
 
   private updateArrows(delta: number): void {
@@ -696,18 +727,45 @@ export class Game {
         const dx = arrow.mesh.position.x - enemy.group.position.x;
         const dz = arrow.mesh.position.z - enemy.group.position.z;
         if (dx * dx + dz * dz > (enemy.radius + CONFIG.bow.radius) ** 2) continue;
-        const damage = CONFIG.bow.arrowDamage * this.player.damageMultiplier;
-        const killed = enemy.takeDamage(damage, arrow.velocity.x, arrow.velocity.z, 2.5);
+        const killed = enemy.takeDamage(arrow.damage, arrow.velocity.x, arrow.velocity.z, 2.5);
         this.vfx.burst(enemy.group.position.x, 0.9, enemy.group.position.z, killed ? '#ffb347' : '#e8dfc8', 8, 3.5);
         if (killed) this.onEnemyKilled(enemy, '#ffb347');
         hit = true;
         break;
       }
-      if (hit || arrow.life <= 0 || Math.hypot(arrow.mesh.position.x, arrow.mesh.position.z) > CONFIG.arenaRadius + 2) {
+      const outOfBounds = Math.hypot(arrow.mesh.position.x, arrow.mesh.position.z) > CONFIG.arenaRadius + 2;
+      if (hit || arrow.life <= 0 || outOfBounds) {
+        if (!hit && !outOfBounds) this.dropArrow(arrow.mesh.position);
         this.scene.remove(arrow.mesh);
         this.arrows.splice(i, 1);
       }
     }
+
+    const pos = this.player.group.position;
+    for (let i = this.droppedArrows.length - 1; i >= 0; i -= 1) {
+      const dropped = this.droppedArrows[i];
+      dropped.life -= delta;
+      const dx = pos.x - dropped.mesh.position.x;
+      const dz = pos.z - dropped.mesh.position.z;
+      if (dx * dx + dz * dz <= CONFIG.bow.recoverRadius ** 2 && this.player.arrows < this.player.arrowsMax) {
+        this.player.arrows += 1;
+        this.audio.pickup(true);
+        this.hud.flashStatus('#e8dfc8');
+        this.scene.remove(dropped.mesh);
+        this.droppedArrows.splice(i, 1);
+      } else if (dropped.life <= 0) {
+        this.scene.remove(dropped.mesh);
+        this.droppedArrows.splice(i, 1);
+      }
+    }
+  }
+
+  private dropArrow(position: THREE.Vector3): void {
+    const mesh = new THREE.Mesh(this.arrowGeo, this.arrowMat);
+    mesh.position.set(position.x, 0.12, position.z);
+    mesh.rotation.set(Math.PI / 2, 0, 0);
+    this.scene.add(mesh);
+    this.droppedArrows.push({ mesh, life: CONFIG.bow.droppedArrowLife });
   }
 
   private performAttack(): void {
@@ -716,8 +774,7 @@ export class Game {
     const arcX = pos.x + this.player.facing.x * 1.4;
     const arcZ = pos.z + this.player.facing.y * 1.4;
     this.vfx.ring(arcX, arcZ, '#ffe1a6', 0.5, 2.3, 0.22);
-    const attackCooldownFactor = 1 / (1 + this.perks.attackSpeed * CONFIG.perks.attackSpeed);
-    this.player.attackCooldown = Math.max(0.16, CONFIG.attack.cooldown * attackCooldownFactor);
+    this.player.attackCooldown = this.attackCooldownSeconds();
 
     let hits = 0;
     let killedThisSwing = 0;
@@ -730,15 +787,16 @@ export class Game {
       const dot = (dx * this.player.facing.x + dz * this.player.facing.y) / Math.max(0.001, dist);
       if (dot < Math.cos(CONFIG.attack.halfAngle)) continue;
       hits += 1;
+      const meleeMultiplier = this.player.character === 'hunter' ? CONFIG.bow.meleeDamageMultiplier : 1;
       const killed = enemy.takeDamage(
-        CONFIG.attack.damage * this.player.damageMultiplier,
+        CONFIG.attack.damage * this.player.damageMultiplier * meleeMultiplier,
         dx, dz, CONFIG.attack.knockback,
       );
-      this.vfx.burst(enemy.group.position.x, 0.9, enemy.group.position.z, killed ? '#ffb347' : '#fff0d0', killed ? 12 : 6, 4);
       if (killed) {
         killedThisSwing += 1;
-        this.kills += 1;
-        this.score += enemy.score;
+        this.onEnemyKilled(enemy, '#ffb347');
+      } else {
+        this.vfx.burst(enemy.group.position.x, 0.9, enemy.group.position.z, '#fff0d0', 6, 4);
       }
     }
     if (hits > 0) {
@@ -767,6 +825,22 @@ export class Game {
       this.vfx.ring(0, 0, '#ff9b45', 0.8, 3.2, 0.35);
       this.vfx.burst(0, 0.7, 0, '#ffc46b', 8, 3);
       if (this.tutorialActive && this.tutorialStep === 2) this.advanceTutorial();
+    }
+
+    // Hunter crafts arrows from wood at the fire.
+    if (
+      this.player.character === 'hunter' &&
+      this.player.arrows < this.player.arrowsMax &&
+      this.player.wood >= CONFIG.bow.craftArrowsWood &&
+      dist <= CONFIG.fire.feedRadius &&
+      this.feedTimer <= 0
+    ) {
+      this.player.wood -= CONFIG.bow.craftArrowsWood;
+      const crafted = Math.min(CONFIG.bow.craftArrowsCount, this.player.arrowsMax - this.player.arrows);
+      this.player.arrows += crafted;
+      this.feedTimer = CONFIG.fire.feedInterval;
+      this.audio.pickup(true);
+      this.hud.showToast(`Crafted +${crafted} arrows`, '#e8dfc8');
     }
   }
 
@@ -912,9 +986,18 @@ export class Game {
     const xp = enemy.kind === 'boss' ? CONFIG.progression.xpBoss
       : enemy.kind === 'brute' ? CONFIG.progression.xpBrute
         : enemy.kind === 'runner' ? CONFIG.progression.xpRunner : CONFIG.progression.xpShambler;
+    if (enemy.kind === 'boss') {
+      this.bossKilled = true;
+      if (this.phase === 'night' && this.phaseTimer <= 0 && this.day === CONFIG.victoryNights) {
+        this.startDawn();
+      }
+    }
     this.addXp(xp);
-    if (enemy.kind === 'boss') this.bossKilled = true;
     this.vfx.burst(enemy.group.position.x, 0.8, enemy.group.position.z, color, 10, 3.5);
+  }
+
+  private bossAlive(): boolean {
+    return this.infected.some((enemy) => enemy.alive && enemy.kind === 'boss');
   }
 
   private addXp(amount: number): void {
@@ -927,7 +1010,7 @@ export class Game {
       this.progress.maxLevel = Math.max(this.progress.maxLevel, this.level);
       saveProgress(this.progress);
     }
-    if (this.pendingLevelUps > 0 && this.screens.activeScreen === 'none') {
+    if (this.pendingLevelUps > 0 && this.screens.activeScreen === 'none' && this.phase !== 'dawn') {
       this.showLevelUp();
     }
   }
@@ -1127,6 +1210,8 @@ export class Game {
     this.vfx.clear();
     for (const arrow of this.arrows) this.scene.remove(arrow.mesh);
     this.arrows.length = 0;
+    for (const dropped of this.droppedArrows) this.scene.remove(dropped.mesh);
+    this.droppedArrows.length = 0;
     for (const enemy of this.infected) {
       enemy.group.visible = false;
       enemy.alive = false;
@@ -1261,8 +1346,12 @@ export class Game {
       infected: {
         active: this.countAlive(),
         kills: this.kills,
+        nightKills: this.nightKills,
         nearest: this.nearestInfectedPosition(),
-        boss: this.infected.some((e) => e.alive && e.kind === 'boss'),
+        boss: this.bossAlive(),
+        enemies: this.infected
+          .filter((e) => e.alive)
+          .map((e) => ({ kind: e.kind, hp: e.hp, x: e.group.position.x, z: e.group.position.z })),
       },
       renderer: {
         calls: info.render.calls,
@@ -1306,17 +1395,34 @@ export class Game {
           this.showLevelUp();
         } else if (name === 'game-over') this.triggerGameOver();
         else if (name === 'victory') {
-          this.beginRun(false);
+          if (this.screens.activeScreen !== 'none') this.beginRun(false);
           this.day = CONFIG.victoryNights;
           this.phase = 'victory';
           this.score += 250;
           this.saveBestScore();
-          this.screens.showVictory(this.statSummary(), []);
+          this.screens.showVictory(this.statSummary(), this.checkUnlocks());
         } else console.warn(`Unknown test state: ${name}`);
       },
       setPausedForScreenshot: (paused: boolean) => { this.pausedForScreenshot = paused; },
       setReducedMotion: (enabled: boolean) => { this.reducedMotion = enabled; },
       hideDebugUi: (hidden: boolean) => { this.debugTools.setHidden(hidden); },
+      spawnEnemy: (kind, x, z) => this.spawnEnemy(kind, x, z),
+      grantProgress: (nights, level) => {
+        this.progress.nightsSurvived = Math.max(this.progress.nightsSurvived, nights);
+        this.progress.maxLevel = Math.max(this.progress.maxLevel, level);
+        saveProgress(this.progress);
+        this.screens.setProgress(this.progress);
+      },
+      setPhaseTimer: (seconds) => { this.phaseTimer = seconds; },
+      damageBoss: (amount) => {
+        for (const enemy of this.infected) {
+          if (enemy.alive && enemy.kind === 'boss' && enemy.takeDamage(amount, 0, 0, 0)) {
+            this.onEnemyKilled(enemy, '#ffb347');
+          }
+        }
+      },
+      setArrows: (count) => { this.player.arrows = Math.min(this.player.arrowsMax, Math.max(0, count)); },
+      giveWood: (count) => { this.player.wood = Math.min(CONFIG.resource.woodCarryLimit, this.player.wood + count); },
     };
   }
 
