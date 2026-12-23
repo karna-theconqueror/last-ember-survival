@@ -672,19 +672,25 @@ export class Game {
       }
       return;
     }
-    if (held && this.player.attackCooldown <= 0) {
-      this.player.bowDraw = Math.min(1, this.player.bowDraw + delta / CONFIG.bow.drawTime);
-      this.wasBowDrawing = true;
+    if (this.player.attackCooldown > 0) {
+      // Keep any buffered tap until cooldown ends, without starting a new draw.
+      this.wasBowDrawing = false;
+      this.player.bowDraw = Math.max(0, this.player.bowDraw - delta * 3);
       return;
     }
-    if (this.wasBowDrawing && !held) {
+    if (held) {
+      this.player.bowDraw = Math.min(1, this.player.bowDraw + delta / CONFIG.bow.drawTime);
+      this.wasBowDrawing = true;
+      // This press is a charged draw, so remove its buffered quick-shot action.
+      this.input.clearAction('attack');
+      return;
+    }
+    if (this.wasBowDrawing) {
       this.wasBowDrawing = false;
-      if (this.player.bowDraw >= 0.25) {
-        this.fireArrow(0.25 + this.player.bowDraw * 0.75);
-        this.player.attackCooldown = this.attackCooldownSeconds();
-        if (this.tutorialActive && this.tutorialStep === 4) this.advanceTutorial();
-      }
+      this.fireArrow(0.25 + this.player.bowDraw * 0.75);
+      this.player.attackCooldown = this.attackCooldownSeconds();
       this.player.bowDraw = 0;
+      if (this.tutorialActive && this.tutorialStep === 4) this.advanceTutorial();
       return;
     }
     if (this.input.consume('attack')) {
@@ -1325,6 +1331,10 @@ export class Game {
       character: this.player.character,
       perks: { ...this.perks },
       arrows: this.player.arrows,
+      activeArrows: this.arrows.map((arrow) => ({
+        damage: arrow.damage,
+        speed: arrow.velocity.length(),
+      })),
       player: {
         position: {
           x: this.player.group.position.x,
@@ -1341,6 +1351,7 @@ export class Game {
         attackCooldown: this.player.attackCooldown,
         swingTimer: this.player.swingTimer,
         swingHitPending: this.player.swingHitPending,
+        bowDraw: this.player.bowDraw,
       },
       fire: { fuel: this.campfire.fuel, burning: this.campfire.burning },
       infected: {

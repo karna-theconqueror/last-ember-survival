@@ -21,6 +21,7 @@ export type GameDiagnostics = {
   character: CharacterId;
   perks: PerkStacks;
   arrows: number;
+  activeArrows: Array<{ damage: number; speed: number }>;
   player: {
     position: { x: number; y: number; z: number };
     speed: number;
@@ -33,6 +34,7 @@ export type GameDiagnostics = {
     attackCooldown: number;
     swingTimer: number;
     swingHitPending: boolean;
+    bowDraw: number;
   };
   fire: { fuel: number; burning: boolean };
   infected: {

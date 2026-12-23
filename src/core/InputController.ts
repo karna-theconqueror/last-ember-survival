@@ -29,6 +29,7 @@ export class InputController {
   private lastMouseMove = 0;
   private touchSprint = false;
   private attackHeld = false;
+  private readonly attackKeys = new Set<string>();
   private readonly raycaster = new THREE.Raycaster();
   private readonly groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   private readonly aimPoint = new THREE.Vector3();
@@ -51,6 +52,7 @@ export class InputController {
     if (event.code === 'Space') {
       this.press('dash', CONFIG.input.bufferSeconds);
     } else if (event.code === 'KeyJ' || event.code === 'KeyF') {
+      this.attackKeys.add(event.code);
       this.press('attack', CONFIG.input.bufferSeconds);
     } else if (event.code === 'KeyQ') {
       this.press('eat');
@@ -64,6 +66,7 @@ export class InputController {
   private readonly onKeyUp = (event: KeyboardEvent) => {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     this.keys.delete(event.code);
+    if (event.code === 'KeyJ' || event.code === 'KeyF') this.attackKeys.delete(event.code);
   };
 
   private readonly onBlur = () => {
@@ -73,6 +76,7 @@ export class InputController {
     this.pointerState.id = null;
     this.touchSprint = false;
     this.attackHeld = false;
+    this.attackKeys.clear();
     this.updateKnob();
   };
 
@@ -216,7 +220,11 @@ export class InputController {
   }
 
   isAttackHeld(): boolean {
-    return this.attackHeld;
+    return this.attackHeld || this.attackKeys.size > 0;
+  }
+
+  clearAction(action: InputAction): void {
+    this.pressed.delete(action);
   }
 
   /** Mouse ground aim until the mouse goes idle, then movement keys take over. */
