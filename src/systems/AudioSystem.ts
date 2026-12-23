@@ -5,6 +5,10 @@ export class AudioSystem {
   private master: GainNode | null = null;
   private windGain: GainNode | null = null;
   private windSource: AudioBufferSourceNode | null = null;
+  private musicGain: GainNode | null = null;
+  private readonly droneOscillators: OscillatorNode[] = [];
+  private musicNoteTimer = 2;
+  private musicStep = 0;
   private noiseBuffer: AudioBuffer | null = null;
   private muted = false;
   private volume = 0.7;
@@ -51,13 +55,15 @@ export class AudioSystem {
   setLevels(music: number, sfx: number): void {
     this.musicLevel = Math.min(1, Math.max(0, music));
     this.sfxLevel = Math.min(1, Math.max(0, sfx));
+    this.applyMusicGain();
     this.saveSettings();
   }
 
   setQuiet(quiet: boolean): void {
     this.quiet = quiet;
-    if (!this.context || !this.windGain) return;
-    this.windGain.gain.setTargetAtTime(quiet ? 0 : 0.02, this.context.currentTime, 0.25);
+    if (!this.context) return;
+    if (this.windGain) this.windGain.gain.setTargetAtTime(quiet ? 0 : 0.02, this.context.currentTime, 0.25);
+    this.applyMusicGain();
   }
 
   async unlock(): Promise<void> {
@@ -78,6 +84,7 @@ export class AudioSystem {
         this.master.connect(this.context.destination);
         this.noiseBuffer = this.createNoiseBuffer(this.context);
         this.startWind();
+        this.startMusic();
       }
       this.applyMasterGain();
       this.unlocked = true;
@@ -89,7 +96,7 @@ export class AudioSystem {
 
   update(delta: number, nightFactor: number, fireBurning: boolean): void {
     if (!this.context || !this.windGain || !this.unlocked) return;
-    const wind = this.quiet ? 0.001 : (0.018 + nightFactor * 0.032) * (0.3 + this.musicLevel * 0.7);
+    const wind = this.quiet ? 0.001 : 0.018 + nightFactor * 0.032;
     this.windGain.gain.setTargetAtTime(wind, this.context.currentTime, 0.4);
     if (fireBurning && !this.quiet) {
       this.crackleTimer -= delta;
@@ -98,6 +105,7 @@ export class AudioSystem {
         this.crackle();
       }
     }
+    this.updateMusic(delta, nightFactor);
   }
 
   swing(): void {
@@ -177,14 +185,72 @@ export class AudioSystem {
     this.cleanups.length = 0;
     try {
       this.windSource?.stop();
+      for (const osc of this.droneOscillators) osc.stop();
     } catch {
-      // Source may already be stopped.
+      // Sources may already be stopped.
     }
+    this.droneOscillators.length = 0;
     void this.context?.close();
     this.context = null;
     this.master = null;
     this.windGain = null;
     this.windSource = null;
+    this.musicGain = null;
+  }
+
+  private startMusic(): void {
+    if (!this.context || !this.master) return;
+    const gain = this.context.createGain();
+    gain.gain.value = 0.0001;
+    const filter = this.context.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 240;
+    filter.connect(gain).connect(this.master);
+    for (const frequency of [55, 82.41, 110.5]) {
+      const osc = this.context.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.value = frequency;
+      osc.connect(filter);
+      osc.start();
+      this.droneOscillators.push(osc);
+    }
+    this.musicGain = gain;
+    this.applyMusicGain();
+  }
+
+  private applyMusicGain(): void {
+    if (!this.musicGain || !this.context) return;
+    const target = this.quiet || this.musicLevel <= 0.01 ? 0.0001 : this.musicLevel * 0.055;
+    this.musicGain.gain.setTargetAtTime(target, this.context.currentTime, 0.5);
+  }
+
+  private updateMusic(delta: number, nightFactor: number): void {
+    if (!this.context || !this.musicGain || !this.unlocked) return;
+    if (this.quiet || this.musicLevel <= 0.01) return;
+    this.musicNoteTimer -= delta;
+    if (this.musicNoteTimer > 0) return;
+    this.musicNoteTimer = 1.8 + Math.random() * 1.8;
+    const scale = nightFactor > 0.5
+      ? [98, 116.54, 130.81, 146.83, 174.61]
+      : [130.81, 155.56, 174.61, 196, 233.08];
+    const frequency = scale[this.musicStep % scale.length];
+    this.musicStep += 1;
+    this.playMusicNote(frequency);
+  }
+
+  private playMusicNote(frequency: number): void {
+    if (!this.context || !this.musicGain || this.context.state !== 'running') return;
+    const now = this.context.currentTime;
+    const osc = this.context.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(frequency, now);
+    const gain = this.context.createGain();
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(0.22, now + 0.07);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 2.2);
+    osc.connect(gain).connect(this.musicGain);
+    osc.start(now);
+    osc.stop(now + 2.3);
   }
 
   private applyMasterGain(): void {

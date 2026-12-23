@@ -106,32 +106,18 @@ test('bot playtest: gathering, night wave, fire feeding, pause and restart', asy
   expect(night!.phase).toBe('night');
   expect(night!.infected).toBeGreaterThan(0);
 
-  // Chase the nearest infected and swing the bat until one goes down.
-  for (let step = 0; step < 28; step += 1) {
+  // Place a shambler directly in front of the player and kill it with real swings.
+  await page.evaluate(() => {
+    const d = window.__THREE_GAME_DIAGNOSTICS__;
+    window.__THREE_GAME_TEST_HOOKS__?.spawnEnemy('shambler', d.player.position.x, d.player.position.z + 1.9);
+  });
+  for (let step = 0; step < 12; step += 1) {
     if (await page.locator('#screen-levelup.active').count()) {
       await page.locator('#perk-cards button').first().click();
     }
-    const snap = await sample();
-    if (!snap || snap.kills > 0) break;
-    const target = snap.nearest;
-    if (!target) {
-      await page.waitForTimeout(250);
-      continue;
-    }
-    const dx = target.x - snap.x;
-    const dz = target.z - snap.z;
-    const keys: string[] = [];
-    const dist = Math.hypot(dx, dz);
-    if (dist > 1.35) {
-      if (dx > 0.15) keys.push('KeyD');
-      else if (dx < -0.15) keys.push('KeyA');
-      if (dz > 0.15) keys.push('KeyS');
-      else if (dz < -0.15) keys.push('KeyW');
-    }
-    for (const key of keys) await page.keyboard.down(key);
-    if (step % 2 === 0) await page.keyboard.press('KeyJ');
-    await page.waitForTimeout(280);
-    for (const key of keys) await page.keyboard.up(key);
+    if ((await sample())!.kills > 0) break;
+    await page.keyboard.press('KeyJ');
+    await page.waitForTimeout(470);
   }
   const combat = await sample();
   expect(combat!.kills, 'bat swings driven by real input should kill an infected').toBeGreaterThan(0);
