@@ -19,6 +19,7 @@ const ARCHETYPES: Record<InfectedKind, Archetype> = {
   shambler: { ...CONFIG.infected.shambler, scale: 1, cloth: '#4b5648', skin: '#8e9a7c', eye: '#ff5c46' },
   runner: { ...CONFIG.infected.runner, scale: 0.88, cloth: '#6b4d44', skin: '#a8927c', eye: '#ffb03a' },
   brute: { ...CONFIG.infected.brute, scale: 1.48, cloth: '#3d3a42', skin: '#7b8472', eye: '#ff3b5c' },
+  boss: { ...CONFIG.infected.boss, scale: 2.1, cloth: '#2b1c22', skin: '#6b5b56', eye: '#ff2244' },
 };
 
 function translated(geometry: THREE.BufferGeometry, x: number, y: number, z: number): THREE.BufferGeometry {
@@ -45,6 +46,12 @@ const SHARED_GEOMETRY = {
     brute: merged([
       translated(new THREE.BoxGeometry(0.76, 0.72, 0.36), 0, 0.36, 0),
       translated(new THREE.BoxGeometry(0.94, 0.24, 0.44), 0, 0.62, 0),
+    ]),
+    boss: merged([
+      translated(new THREE.BoxGeometry(0.9, 0.85, 0.46), 0, 0.42, 0),
+      translated(new THREE.BoxGeometry(1.25, 0.28, 0.56), 0, 0.72, 0),
+      translated(new THREE.ConeGeometry(0.1, 0.35, 5), -0.28, 1.12, 0.05),
+      translated(new THREE.ConeGeometry(0.1, 0.35, 5), 0.28, 1.12, 0.05),
     ]),
   },
   head: new THREE.SphereGeometry(0.19, 8, 6),
@@ -75,6 +82,10 @@ export class Infected {
   windupStarted = false;
   dawnBurning = false;
   spawnTimer = 0;
+  slamWindupTimer = 0;
+  slamStarted = false;
+  slamReady = false;
+  slamCooldown = CONFIG.boss.slamCooldown;
 
   private readonly lower = new THREE.Group();
   private readonly upper = new THREE.Group();
@@ -103,7 +114,7 @@ export class Infected {
     this.score = spec.score;
     this.scale = spec.scale;
     this.phase = phaseSeed;
-    this.broad = kind === 'brute' ? 1.35 : 1;
+    this.broad = kind === 'brute' || kind === 'boss' ? 1.35 : 1;
 
     this.clothMaterial = new THREE.MeshStandardMaterial({
       color: spec.cloth,
@@ -177,6 +188,10 @@ export class Infected {
     this.windupTimer = 0;
     this.attackReady = false;
     this.windupStarted = false;
+    this.slamWindupTimer = 0;
+    this.slamStarted = false;
+    this.slamReady = false;
+    this.slamCooldown = CONFIG.boss.slamCooldown;
     this.dawnBurning = false;
     this.distanceWalked = 0;
     this.spawnTimer = CONFIG.animation.infectedSpawnDuration;
@@ -199,6 +214,18 @@ export class Infected {
   consumeAttackReady(): boolean {
     if (!this.attackReady) return false;
     this.attackReady = false;
+    return true;
+  }
+
+  consumeSlamStarted(): boolean {
+    if (!this.slamStarted) return false;
+    this.slamStarted = false;
+    return true;
+  }
+
+  consumeSlamReady(): boolean {
+    if (!this.slamReady) return false;
+    this.slamReady = false;
     return true;
   }
 
@@ -265,6 +292,20 @@ export class Infected {
       this.windupStarted = true;
     }
 
+    if (this.kind === 'boss') {
+      this.slamCooldown = Math.max(0, this.slamCooldown - delta);
+      if (this.slamWindupTimer > 0) {
+        this.slamWindupTimer = Math.max(0, this.slamWindupTimer - delta);
+        if (this.slamWindupTimer === 0) {
+          this.slamReady = true;
+          this.slamCooldown = CONFIG.boss.slamCooldown;
+        }
+      } else if (distance < CONFIG.boss.slamRadius && this.slamCooldown <= 0 && this.spawnTimer <= 0) {
+        this.slamWindupTimer = CONFIG.boss.slamWindup;
+        this.slamStarted = true;
+      }
+    }
+
     let moved = 0;
     if (!withinAttackRange && this.windupTimer <= 0 && this.spawnTimer <= 0) {
       const slow = burnedByFire ? CONFIG.infected.burnSlow : 1;
@@ -314,7 +355,15 @@ export class Infected {
     this.rightArm.rotation.x = (this.kind === 'runner' ? -0.6 : -0.3) + stride * strideAmp * 0.3;
     pos.y = rise + Math.abs(stride) * strideAmp * 0.05;
 
-    if (this.windupTimer > 0) {
+    if (this.slamWindupTimer > 0) {
+      const windup = 1 - this.slamWindupTimer / CONFIG.boss.slamWindup;
+      this.leftArm.rotation.x = -2.2 - windup * 0.7;
+      this.rightArm.rotation.x = -2.2 - windup * 0.7;
+      this.leftArm.rotation.z = 0.3 * windup;
+      this.rightArm.rotation.z = -0.3 * windup;
+      this.upper.rotation.x = -0.4 * windup;
+      this.eyeMaterial.color.set('#ffdd55');
+    } else if (this.windupTimer > 0) {
       const windup = 1 - this.windupTimer / CONFIG.infected.windupDuration;
       this.leftArm.rotation.x = -1.3 - windup * 0.9;
       this.rightArm.rotation.x = -1.3 - windup * 0.9;

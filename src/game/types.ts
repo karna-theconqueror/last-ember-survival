@@ -1,6 +1,7 @@
-export type GamePhase = 'menu' | 'day' | 'night' | 'dawn' | 'game-over' | 'victory';
+import type { CharacterId, PerkStacks } from './progression';
 
-export type DeathCause = 'infected' | 'starvation' | 'cold';
+export type GamePhase = 'menu' | 'day' | 'night' | 'dawn' | 'game-over' | 'victory';
+export type DeathCause = 'infected' | 'starvation' | 'cold' | 'boss';
 
 export type GameDiagnostics = {
   frame: number;
@@ -9,10 +10,17 @@ export type GameDiagnostics = {
   bestScore: number;
   complete: boolean;
   phase: GamePhase;
+  screen: string;
   day: number;
   phaseRemaining: number;
   paused: boolean;
   deathCause: DeathCause | null;
+  level: number;
+  xp: number;
+  xpNeeded: number;
+  character: CharacterId;
+  perks: PerkStacks;
+  arrows: number;
   player: {
     position: { x: number; y: number; z: number };
     speed: number;
@@ -31,6 +39,7 @@ export type GameDiagnostics = {
     active: number;
     kills: number;
     nearest: { x: number; z: number } | null;
+    boss: boolean;
   };
   renderer: {
     calls: number;
@@ -54,4 +63,3 @@ export type GameTestHooks = {
   setReducedMotion: (enabled: boolean) => void;
   hideDebugUi: (hidden: boolean) => void;
 };
-

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { CONFIG } from '../game/config';
+import type { CharacterId, PerkStacks } from '../game/progression';
 import type { InputController } from '../core/InputController';
 
 export type CircleObstacle = { x: number; z: number; radius: number };
@@ -15,6 +16,22 @@ export class Player {
   exhausted = false;
   wood = 0;
   berries = 0;
+
+  character: CharacterId = 'scout';
+  maxHealth = CONFIG.player.healthMax;
+  maxStamina = CONFIG.player.staminaMax;
+  speedMultiplier = 1;
+  damageMultiplier = 1;
+  dodgeCooldownMultiplier = 1;
+  extraWood = 0;
+  berryHealBonus = 0;
+  fireHealPerSec = 0;
+  arrowsMax = 0;
+  arrows = 0;
+  pickupRadiusBonus = 0;
+  fireBurnMultiplier = 1;
+  healingMultiplier = 1;
+  bowDraw = 0;
 
   dashTimer = 0;
   dashCooldown = 0;
@@ -36,6 +53,12 @@ export class Player {
   private readonly rightLeg = new THREE.Group();
   private readonly leftArm = new THREE.Group();
   private readonly rightArm = new THREE.Group();
+  private readonly jacketMat: THREE.MeshStandardMaterial;
+  private readonly hatMat: THREE.MeshStandardMaterial;
+  private readonly packMat: THREE.MeshStandardMaterial;
+  private readonly batGroup = new THREE.Group();
+  private readonly axeGroup = new THREE.Group();
+  private readonly bowGroup = new THREE.Group();
 
   private distanceWalked = 0;
   private stridePhase = 0;
@@ -60,6 +83,9 @@ export class Player {
     const dark = mat('#272b2a');
     const pack = mat('#5b4b35');
     const hat = mat('#3f4a3c');
+    this.jacketMat = jacket;
+    this.hatMat = hat;
+    this.packMat = pack;
     const batWood = mat('#8b5a34', 0.65);
     const metal = mat('#9aa8a6', 0.38, 0.6);
 
@@ -136,17 +162,40 @@ export class Player {
     hand.position.set(0, -0.46, 0.02);
     this.rightArm.add(hand);
 
-    // Bat is held in the right hand and extends forward (+Z), clear of the torso.
+    // Weapons sit in the right hand, forward (+Z) and clear of the torso.
+    this.rightArm.add(this.batGroup, this.axeGroup);
     const bat = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.035, 1.15, 8), batWood);
     bat.position.set(0, -0.42, 0.58);
     bat.rotation.x = Math.PI / 2;
     bat.castShadow = true;
-    this.rightArm.add(bat);
-
+    this.batGroup.add(bat);
     const batTip = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.055, 0.28, 8), metal);
     batTip.position.set(0, -0.42, 1.09);
     batTip.rotation.x = Math.PI / 2;
-    this.rightArm.add(batTip);
+    this.batGroup.add(batTip);
+
+    const axeHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.04, 1.2, 7), batWood);
+    axeHandle.position.set(0, -0.42, 0.6);
+    axeHandle.rotation.x = Math.PI / 2;
+    axeHandle.castShadow = true;
+    this.axeGroup.add(axeHandle);
+    const axeBlade = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.36, 0.09), metal);
+    axeBlade.position.set(0, -0.42, 1.08);
+    axeBlade.castShadow = true;
+    this.axeGroup.add(axeBlade);
+    this.axeGroup.visible = false;
+
+    // Hunter bow in the left hand.
+    this.leftArm.add(this.bowGroup);
+    const bowArc = new THREE.Mesh(new THREE.TorusGeometry(0.52, 0.045, 6, 12, Math.PI * 1.15), batWood);
+    bowArc.position.set(0, -0.4, 0.55);
+    bowArc.rotation.set(Math.PI / 2, 0, -Math.PI * 0.58);
+    bowArc.castShadow = true;
+    this.bowGroup.add(bowArc);
+    const bowString = new THREE.Mesh(new THREE.BoxGeometry(0.015, 0.015, 0.95), mat('#e8dfc8'));
+    bowString.position.set(0, -0.4, 0.55);
+    this.bowGroup.add(bowString);
+    this.bowGroup.visible = false;
 
     const disc = new THREE.Mesh(
       new THREE.CircleGeometry(0.62, 24),
@@ -157,11 +206,44 @@ export class Player {
     this.group.add(disc);
   }
 
+  configure(character: CharacterId, perks: PerkStacks): void {
+    this.character = character;
+    const spec = CONFIG.characters[character];
+    this.maxHealth = spec.maxHealth + perks.maxHealth * CONFIG.perks.maxHealth;
+    this.maxStamina = CONFIG.player.staminaMax + perks.maxStamina * CONFIG.perks.maxStamina;
+    this.speedMultiplier = spec.speedMultiplier * (1 + perks.moveSpeed * CONFIG.perks.moveSpeed);
+    this.damageMultiplier = spec.damageMultiplier * (1 + perks.damage * CONFIG.perks.damage);
+    this.dodgeCooldownMultiplier = spec.dodgeCooldownMultiplier;
+    this.extraWood = spec.extraWood;
+    this.berryHealBonus = spec.berryHealBonus;
+    this.fireHealPerSec = spec.fireHealPerSec;
+    this.arrowsMax = spec.arrowsMax;
+    this.pickupRadiusBonus = perks.pickupRadius * CONFIG.perks.pickupRadius;
+    this.fireBurnMultiplier = 1 - Math.min(0.6, perks.fireBurnSlower * CONFIG.perks.fireBurnSlower);
+    this.healingMultiplier = 1 + perks.healing * CONFIG.perks.healing;
+
+    const palette: Record<CharacterId, [string, string, string]> = {
+      scout: ['#c98a42', '#3f4a3c', '#5b4b35'],
+      lumberjack: ['#9c4c36', '#5b3a26', '#6b4b2f'],
+      medic: ['#d8d8cc', '#d8d8cc', '#b74a44'],
+      hunter: ['#4b6c48', '#334733', '#6c5838'],
+    };
+    const [jacket, hat, pack] = palette[character];
+    this.jacketMat.color.set(jacket);
+    this.hatMat.color.set(hat);
+    this.packMat.color.set(pack);
+    this.batGroup.visible = character === 'scout' || character === 'medic';
+    this.axeGroup.visible = character === 'lumberjack';
+    this.bowGroup.visible = character === 'hunter';
+  }
+
   reset(): void {
-    this.health = CONFIG.player.healthMax;
+    this.health = this.maxHealth;
     this.hunger = CONFIG.player.hungerMax;
-    this.stamina = CONFIG.player.staminaMax;
+    this.stamina = this.maxStamina;
     this.exhausted = false;
+    this.arrows = this.arrowsMax;
+    this.bowDraw = 0;
     this.wood = 0;
     this.berries = 0;
     this.velocity.set(0, 0, 0);
@@ -204,7 +286,7 @@ export class Player {
     if (this.dashDir.lengthSq() < 0.01) this.dashDir.copy(this.facing);
     else this.dashDir.normalize();
     this.dashTimer = CONFIG.player.dashDuration;
-    this.dashCooldown = CONFIG.player.dashCooldown;
+    this.dashCooldown = CONFIG.player.dashCooldown * this.dodgeCooldownMultiplier;
     this.invulnTimer = Math.max(this.invulnTimer, CONFIG.player.dashInvuln);
     this.stamina = Math.max(0, this.stamina - CONFIG.player.dashStaminaCost);
     if (this.stamina <= 0) this.exhausted = true;
@@ -235,7 +317,10 @@ export class Player {
     }
     this.berries -= 1;
     this.hunger = Math.min(CONFIG.player.hungerMax, this.hunger + CONFIG.resource.eatHunger);
-    this.health = Math.min(CONFIG.player.healthMax, this.health + CONFIG.resource.eatHealth);
+    this.health = Math.min(
+      this.maxHealth,
+      this.health + (CONFIG.resource.eatHealth + this.berryHealBonus) * this.healingMultiplier,
+    );
     this.eatTimer = CONFIG.animation.eatDuration;
     return true;
   }
@@ -306,7 +391,7 @@ export class Player {
       if (this.stamina <= 0) this.exhausted = true;
     } else {
       this.stamina = Math.min(
-        CONFIG.player.staminaMax,
+        this.maxStamina,
         this.stamina + CONFIG.player.staminaRegen * delta,
       );
     }
@@ -316,7 +401,7 @@ export class Player {
     } else {
       this.targetVelocity
         .set(this.move.x, 0, this.move.y)
-        .multiplyScalar(CONFIG.player.speed * sprintFactor);
+        .multiplyScalar(CONFIG.player.speed * this.speedMultiplier * sprintFactor);
     }
 
     const smoothing = 1 - Math.exp(-CONFIG.player.acceleration * delta);
@@ -424,6 +509,13 @@ export class Player {
       } else {
         this.leftArm.rotation.z += (0.06 - this.leftArm.rotation.z) * relax;
       }
+    }
+
+    if (this.character === 'hunter' && this.bowDraw > 0) {
+      this.leftArm.rotation.x = -1.2 - this.bowDraw * 0.25;
+      this.leftArm.rotation.z = 0.25;
+      this.rightArm.rotation.x = -1.1 - this.bowDraw * 0.2;
+      this.torsoPivot.rotation.y = 0.25 * this.bowDraw;
     }
 
     // Dodge crouch, pickup bend, hurt recoil.

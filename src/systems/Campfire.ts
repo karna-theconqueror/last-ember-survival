@@ -141,9 +141,9 @@ export class Campfire {
     this.fuel = Math.min(CONFIG.fire.fuelMax, this.fuel + amount);
   }
 
-  update(delta: number, elapsed: number, isNight: boolean, consumeFuel = true): void {
+  update(delta: number, elapsed: number, isNight: boolean, consumeFuel = true, burnMultiplier = 1): void {
     if (consumeFuel) {
-      const burnRate = isNight ? CONFIG.fire.nightBurn : CONFIG.fire.dayBurn;
+      const burnRate = (isNight ? CONFIG.fire.nightBurn : CONFIG.fire.dayBurn) * burnMultiplier;
       this.fuel = Math.max(0, this.fuel - burnRate * delta);
     }
     const power = this.lightStrength;

@@ -8,6 +8,8 @@ export class AudioSystem {
   private noiseBuffer: AudioBuffer | null = null;
   private muted = false;
   private volume = 0.7;
+  private musicLevel = 0.6;
+  private sfxLevel = 0.8;
   private quiet = false;
   private crackleTimer = 0;
   private unlocked = false;
@@ -46,6 +48,12 @@ export class AudioSystem {
     this.saveSettings();
   }
 
+  setLevels(music: number, sfx: number): void {
+    this.musicLevel = Math.min(1, Math.max(0, music));
+    this.sfxLevel = Math.min(1, Math.max(0, sfx));
+    this.saveSettings();
+  }
+
   setQuiet(quiet: boolean): void {
     this.quiet = quiet;
     if (!this.context || !this.windGain) return;
@@ -81,7 +89,7 @@ export class AudioSystem {
 
   update(delta: number, nightFactor: number, fireBurning: boolean): void {
     if (!this.context || !this.windGain || !this.unlocked) return;
-    const wind = this.quiet ? 0.001 : 0.018 + nightFactor * 0.032;
+    const wind = this.quiet ? 0.001 : (0.018 + nightFactor * 0.032) * (0.3 + this.musicLevel * 0.7);
     this.windGain.gain.setTargetAtTime(wind, this.context.currentTime, 0.4);
     if (fireBurning && !this.quiet) {
       this.crackleTimer -= delta;
@@ -149,6 +157,21 @@ export class AudioSystem {
     this.playTone('sawtooth', 220, 55, 1.1, 0.11);
   }
 
+  bowShoot(): void {
+    this.playNoise(0.12, 2200, 0.07, 'highpass');
+    this.playTone('triangle', 620, 180, 0.16, 0.06);
+  }
+
+  bossSlam(): void {
+    this.playTone('sawtooth', 90, 35, 0.65, 0.16);
+    this.playNoise(0.4, 220, 0.16, 'lowpass');
+  }
+
+  levelUp(): void {
+    this.playTone('sine', 440, 660, 0.3, 0.08);
+    this.playTone('sine', 550, 880, 0.35, 0.07, 0.12);
+  }
+
   dispose(): void {
     for (const cleanup of this.cleanups) cleanup();
     this.cleanups.length = 0;
@@ -173,10 +196,16 @@ export class AudioSystem {
     try {
       const raw = localStorage.getItem(AUDIO_SETTINGS_KEY);
       if (!raw) return;
-      const parsed = JSON.parse(raw) as { muted?: boolean; volume?: number };
+      const parsed = JSON.parse(raw) as { muted?: boolean; volume?: number; music?: number; sfx?: number };
       this.muted = Boolean(parsed.muted);
       if (typeof parsed.volume === 'number' && Number.isFinite(parsed.volume)) {
         this.volume = Math.min(1, Math.max(0, parsed.volume));
+      }
+      if (typeof parsed.music === 'number' && Number.isFinite(parsed.music)) {
+        this.musicLevel = Math.min(1, Math.max(0, parsed.music));
+      }
+      if (typeof parsed.sfx === 'number' && Number.isFinite(parsed.sfx)) {
+        this.sfxLevel = Math.min(1, Math.max(0, parsed.sfx));
       }
     } catch {
       // Ignore malformed or unavailable settings.
@@ -185,7 +214,9 @@ export class AudioSystem {
 
   private saveSettings(): void {
     try {
-      localStorage.setItem(AUDIO_SETTINGS_KEY, JSON.stringify({ muted: this.muted, volume: this.volume }));
+      localStorage.setItem(AUDIO_SETTINGS_KEY, JSON.stringify({
+        muted: this.muted, volume: this.volume, music: this.musicLevel, sfx: this.sfxLevel,
+      }));
     } catch {
       // Storage may be unavailable in private browsing.
     }
@@ -229,7 +260,7 @@ export class AudioSystem {
     filter.frequency.value = frequency;
     const gain = this.context.createGain();
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.exponentialRampToValueAtTime(volume, now + 0.01);
+    gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, volume * this.sfxLevel), now + 0.01);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
     source.connect(filter).connect(gain).connect(this.master);
     source.start(now, Math.random() * 1.5, duration + 0.02);
@@ -251,7 +282,7 @@ export class AudioSystem {
     oscillator.frequency.setValueAtTime(from, now);
     oscillator.frequency.exponentialRampToValueAtTime(Math.max(20, to), now + duration);
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.exponentialRampToValueAtTime(volume, now + 0.012);
+    gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, volume * this.sfxLevel), now + 0.012);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
     oscillator.connect(gain).connect(this.master);
     oscillator.start(now);

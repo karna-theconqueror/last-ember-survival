@@ -25,6 +25,6 @@ try {
         ? `WebGL could not start: ${error.message}. Enable hardware acceleration or try another browser.`
         : 'WebGL could not start. Enable hardware acceleration or try another browser.';
   }
-  panel?.classList.remove('hidden');
+  panel?.classList.add('active');
   console.error(error);
 }

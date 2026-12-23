@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { PNG } from 'pngjs';
+import { enterGame } from './helpers';
 
 type CanvasSample = {
   ok: boolean;
@@ -54,9 +55,7 @@ test('renders a nonblank interactive game canvas', async ({ page }, testInfo) =>
 
   await page.goto('/');
   await expect(page.locator('#game-canvas')).toBeVisible();
-  await page.waitForFunction(() => (window.__THREE_GAME_DIAGNOSTICS__?.frame ?? 0) > 10);
-  await page.locator('#primary-button').click();
-  await expect(page.locator('#overlay')).toHaveClass(/hidden/);
+  await enterGame(page);
 
   const sample = await sampleCanvas(page);
   expect(sample, JSON.stringify(sample)).toMatchObject({ ok: true });

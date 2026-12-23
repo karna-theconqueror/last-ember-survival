@@ -75,6 +75,16 @@ export class World {
     this.hemi.intensity = 1.5 - t * 0.72;
   }
 
+  setQuality(quality: 'low' | 'medium' | 'high'): void {
+    const size = quality === 'low' ? 512 : quality === 'medium' ? 1024 : 2048;
+    if (this.sun.shadow.mapSize.x !== size) {
+      this.sun.shadow.mapSize.set(size, size);
+      this.sun.shadow.map?.dispose();
+      this.sun.shadow.map = null;
+    }
+    this.sun.castShadow = quality !== 'low';
+  }
+
   /** Fade inner trees that occlude the player or infected from the camera. */
   updateOcclusion(camera: THREE.Camera, targets: THREE.Vector3[], delta: number): void {
     for (const tree of this.innerTrees) {

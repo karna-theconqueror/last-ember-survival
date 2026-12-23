@@ -16,7 +16,7 @@
       <div id="damage-vignette" aria-hidden="true"></div>
       <div id="night-vignette" aria-hidden="true"></div>
 
-      <section id="hud">
+      <section id="hud" class="hidden">
         <div id="phase-panel" class="panel">
           <div class="panel-top">
             <span id="day-value" class="day-label">DAY 1</span>
@@ -26,6 +26,11 @@
           <div class="phase-foot">
             <span id="phase-timer">00:32</span>
             <span id="wave-info">Wood &amp; berries</span>
+          </div>
+          <div class="xp-row">
+            <span id="level-value">LV 1</span>
+            <div class="xp-track"><div id="xp-fill"></div></div>
+            <span id="xp-value">0/50</span>
           </div>
         </div>
 
@@ -44,7 +49,7 @@
         </div>
       </section>
 
-      <section id="vitals" aria-label="Survivor vitals">
+      <section id="vitals" class="hidden" aria-label="Survivor vitals">
         <div class="bar-row">
           <span class="bar-label">HEALTH</span>
           <div class="bar-track"><div id="health-fill" class="bar-fill health"></div></div>
@@ -66,14 +71,25 @@
           <span id="fire-num" class="bar-num">78</span>
         </div>
         <div class="inventory">
-          <div class="chip"><span class="chip-icon wood"></span> WOOD <strong id="wood-value">0</strong></div>
+          <div class="chip"><span class="chip-icon wood"></span> WOOD <strong id="wood-value">0/8</strong></div>
           <div class="chip"><span class="chip-icon berry"></span> BERRIES <strong id="berries-value">0</strong></div>
+        </div>
+        <div id="ability-row" class="ability-row">
+          <span id="ability-label">DODGE</span>
+          <strong id="ability-value">READY</strong>
+          <span id="arrow-row" class="hidden">ARROWS <strong id="arrows-value">0</strong></span>
         </div>
       </section>
 
+      <div id="offscreen-arrows" aria-hidden="true"></div>
       <div id="status-line" role="status">Gather wood and berries before nightfall</div>
+      <div id="tutorial-card" class="tutorial-card hidden">
+        <strong id="tutorial-title">TUTORIAL</strong>
+        <span id="tutorial-step">Move with WASD</span>
+        <button id="tutorial-skip" type="button">SKIP</button>
+      </div>
 
-      <div id="touch-controls" aria-hidden="true">
+      <div id="touch-controls" class="hidden" aria-hidden="true">
         <div id="touch-stick"><div id="touch-knob"></div></div>
         <div class="touch-actions">
           <button id="eat-button" class="small" type="button">EAT</button>
@@ -83,39 +99,184 @@
         </div>
       </div>
 
-      <div id="overlay" class="overlay">
-        <div class="overlay-card">
-          <p class="eyebrow">A SMALL 3D SURVIVAL GAME</p>
-          <h1 id="overlay-title">LAST EMBER</h1>
-          <p id="overlay-subtitle" class="subtitle">
-            Scavenge the woods by day. Hold the campfire against the infected by night.
-          </p>
-          <div id="overlay-stats" class="overlay-stats hidden"></div>
-          <div id="overlay-controls" class="controls keyboard">
-            <div><kbd>W A S D</kbd> Move</div>
-            <div><kbd>Mouse</kbd> Aim</div>
-            <div><kbd>Click</kbd> / <kbd>J</kbd> Swing bat</div>
-            <div><kbd>Shift</kbd> Sprint</div>
-            <div><kbd>Space</kbd> Dodge</div>
-            <div><kbd>Q</kbd> Eat berries</div>
-            <div><kbd>Walk to fire</kbd> Feed wood</div>
-            <div><kbd>P</kbd> Pause · <kbd>R</kbd> Restart</div>
+      <div id="screens">
+        <section id="screen-loading" class="screen active">
+          <div class="loading-card">
+            <div class="ember-mark" aria-hidden="true"><span></span></div>
+            <h1>LAST EMBER</h1>
+            <div class="loading-track"><div id="loading-fill"></div></div>
+            <p id="loading-tip" class="subtitle">Keep the campfire fed through the night.</p>
           </div>
-          <div id="overlay-touch-controls" class="controls touch">
-            <div><strong>Stick</strong> Move</div>
-            <div><strong>HIT</strong> Swing bat</div>
-            <div><strong>RUN</strong> Sprint</div>
-            <div><strong>DASH</strong> Dodge</div>
-            <div><strong>EAT</strong> Berries</div>
-            <div><strong>Walk to fire</strong> Feed wood</div>
-            <div><strong>↻</strong> Restart (tap twice)</div>
+        </section>
+
+        <section id="screen-intro" class="screen">
+          <div id="intro-caption" class="intro-caption"></div>
+          <button id="intro-skip" class="secondary-button" type="button">SKIP INTRO</button>
+        </section>
+
+        <section id="screen-menu" class="screen">
+          <div class="overlay-card">
+            <p class="eyebrow">A SMALL 3D SURVIVAL GAME</p>
+            <h1>LAST EMBER</h1>
+            <p class="subtitle">Scavenge the woods by day. Hold the campfire against the infected by night.</p>
+            <p class="menu-best">BEST SCORE <strong id="menu-best">0</strong></p>
+            <div class="menu-buttons">
+              <button id="menu-play" class="primary-button" type="button">PLAY</button>
+              <button id="menu-characters" class="secondary-button" type="button">CHARACTERS</button>
+              <button id="menu-howto" class="secondary-button" type="button">HOW TO PLAY</button>
+              <button id="menu-settings" class="secondary-button" type="button">SETTINGS</button>
+              <button id="menu-credits" class="secondary-button" type="button">CREDITS</button>
+            </div>
           </div>
-          <button id="primary-button" type="button">START SURVIVING</button>
-          <button id="secondary-button" class="secondary hidden" type="button">CONTINUE ENDLESS</button>
-          <p class="footnote">Survive 3 nights to win · Fire burns infected back</p>
-        </div>
+        </section>
+
+        <section id="screen-characters" class="screen">
+          <div class="wide-card">
+            <p class="eyebrow">CHOOSE YOUR SURVIVOR</p>
+            <h2>CHARACTERS</h2>
+            <div id="character-list" class="character-list"></div>
+            <div id="character-detail" class="character-detail"></div>
+            <div class="screen-actions">
+              <button id="characters-back" class="secondary-button" type="button">BACK</button>
+              <button id="characters-play" class="primary-button" type="button">PLAY</button>
+            </div>
+          </div>
+        </section>
+
+        <section id="screen-howto" class="screen">
+          <div class="wide-card">
+            <p class="eyebrow">FIELD GUIDE</p>
+            <h2>HOW TO PLAY</h2>
+            <div class="howto-cards">
+              <div class="howto-card"><strong>1 · SCAVENGE</strong><p>Walk over logs and berry bushes. Wood fills your sack (limit 8); berries restore hunger.</p></div>
+              <div class="howto-card"><strong>2 · FEED THE FIRE</strong><p>Stand near the campfire to add wood. A lit fire burns infected and keeps the night cold away.</p></div>
+              <div class="howto-card"><strong>3 · FIGHT &amp; DODGE</strong><p>Aim with the mouse (or movement on touch), swing your weapon, and dodge wind-up attacks.</p></div>
+              <div class="howto-card"><strong>4 · LEVEL UP</strong><p>Earn XP from kills, resources and survived nights. Pick a perk each time you level up.</p></div>
+            </div>
+            <div id="howto-controls" class="controls keyboard">
+              <div><kbd>W A S D</kbd> Move</div><div><kbd>Mouse</kbd> Aim</div>
+              <div><kbd>Click</kbd> / <kbd>J</kbd> Attack</div><div><kbd>Shift</kbd> Sprint</div>
+              <div><kbd>Space</kbd> Dodge</div><div><kbd>Q</kbd> Eat berries</div>
+              <div><kbd>Hold Click</kbd> Bow draw (Hunter)</div><div><kbd>P</kbd> Pause · <kbd>R</kbd> Restart</div>
+            </div>
+            <div id="howto-touch-controls" class="controls touch">
+              <div><strong>Stick</strong> Move</div><div><strong>HIT</strong> Attack / hold to draw bow</div>
+              <div><strong>RUN</strong> Sprint</div><div><strong>DASH</strong> Dodge</div>
+              <div><strong>EAT</strong> Berries</div><div><strong>Fire</strong> Walk close to feed</div>
+            </div>
+            <div class="screen-actions">
+              <button id="howto-back" class="secondary-button" type="button">BACK</button>
+              <button id="howto-tutorial" class="primary-button" type="button">PLAY TUTORIAL</button>
+            </div>
+          </div>
+        </section>
+
+        <section id="screen-credits" class="screen">
+          <div class="overlay-card">
+            <p class="eyebrow">CREDITS</p>
+            <h2>LAST EMBER</h2>
+            <p class="subtitle">Low-poly 3D survival built with TypeScript, Three.js and Vite. Procedural textures and Web Audio sound.</p>
+            <button id="credits-back" class="secondary-button" type="button">BACK</button>
+          </div>
+        </section>
+
+        <section id="screen-levelup" class="screen">
+          <div class="wide-card">
+            <p class="eyebrow">LEVEL UP</p>
+            <h2>LEVEL <span id="levelup-level">2</span></h2>
+            <p class="subtitle">Choose one perk. Levels and perks reset each run.</p>
+            <div id="perk-cards" class="perk-cards"></div>
+          </div>
+        </section>
+
+        <section id="screen-night-summary" class="screen">
+          <div class="overlay-card">
+            <p class="eyebrow" id="summary-eyebrow">NIGHT SURVIVED</p>
+            <h2 id="summary-title">DAWN BREAKS</h2>
+            <div id="summary-stats" class="summary-stats"></div>
+            <button id="summary-continue" class="primary-button" type="button">CONTINUE</button>
+          </div>
+        </section>
+
+        <section id="screen-pause" class="screen">
+          <div class="overlay-card">
+            <p class="eyebrow">GAME PAUSED</p>
+            <h2>PAUSED</h2>
+            <div class="menu-buttons">
+              <button id="pause-resume" class="primary-button" type="button">RESUME</button>
+              <button id="pause-settings" class="secondary-button" type="button">SETTINGS</button>
+              <button id="pause-restart" class="secondary-button" type="button">RESTART</button>
+              <button id="pause-menu" class="secondary-button" type="button">MAIN MENU</button>
+            </div>
+          </div>
+        </section>
+
+        <section id="screen-settings" class="screen">
+          <div class="overlay-card">
+            <p class="eyebrow">PREFERENCES</p>
+            <h2>SETTINGS</h2>
+            <div class="settings-list">
+              <label>Music <input id="setting-music" type="range" min="0" max="100" value="60" /></label>
+              <label>Effects <input id="setting-sfx" type="range" min="0" max="100" value="80" /></label>
+              <label>Master volume <input id="setting-volume" type="range" min="0" max="100" value="70" /></label>
+              <label>Graphics quality
+                <select id="setting-quality"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select>
+              </label>
+              <label>Reduced motion <input id="setting-reduced-motion" type="checkbox" /></label>
+              <label>Screen shake <input id="setting-screen-shake" type="checkbox" checked /></label>
+            </div>
+            <div class="controls keyboard">
+              <div><kbd>W A S D</kbd> Move</div><div><kbd>Click</kbd> / <kbd>J</kbd> Attack</div>
+              <div><kbd>Shift</kbd> Sprint</div><div><kbd>Space</kbd> Dodge</div>
+              <div><kbd>Q</kbd> Eat</div><div><kbd>P</kbd> Pause</div>
+            </div>
+            <button id="settings-back" class="secondary-button" type="button">BACK</button>
+          </div>
+        </section>
+
+        <section id="screen-confirm" class="screen">
+          <div class="overlay-card">
+            <p class="eyebrow">CONFIRM</p>
+            <h2>ARE YOU SURE?</h2>
+            <p id="confirm-text" class="subtitle"></p>
+            <div class="screen-actions">
+              <button id="confirm-no" class="secondary-button" type="button">CANCEL</button>
+              <button id="confirm-yes" class="primary-button" type="button">CONFIRM</button>
+            </div>
+          </div>
+        </section>
+
+        <section id="screen-gameover" class="screen">
+          <div class="overlay-card">
+            <p class="eyebrow">THE EMBER DIED</p>
+            <h1 id="gameover-title">THE FIRE WENT OUT</h1>
+            <p id="gameover-subtitle" class="subtitle"></p>
+            <div id="gameover-stats" class="summary-stats"></div>
+            <div id="gameover-unlocks" class="unlocks hidden"></div>
+            <div class="screen-actions">
+              <button id="gameover-retry" class="primary-button" type="button">RETRY</button>
+              <button id="gameover-menu" class="secondary-button" type="button">MAIN MENU</button>
+            </div>
+          </div>
+        </section>
+
+        <section id="screen-victory" class="screen">
+          <div class="overlay-card">
+            <p class="eyebrow">DAWN HOLDS</p>
+            <h1>VICTORY</h1>
+            <p class="subtitle">You kept the last ember alive through three nights.</p>
+            <div id="victory-stats" class="summary-stats"></div>
+            <div id="victory-unlocks" class="unlocks hidden"></div>
+            <div class="menu-buttons">
+              <button id="victory-endless" class="primary-button" type="button">ENDLESS</button>
+              <button id="victory-new-run" class="secondary-button" type="button">NEW RUN</button>
+              <button id="victory-menu" class="secondary-button" type="button">MAIN MENU</button>
+            </div>
+          </div>
+        </section>
       </div>
-      <div id="webgl-error" class="overlay hidden" role="alert">
+
+      <div id="webgl-error" class="screen" role="alert">
         <div class="overlay-card">
           <p class="eyebrow">GRAPHICS UNAVAILABLE</p>
           <h1>WEBGL FAILED</h1>

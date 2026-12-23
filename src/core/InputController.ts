@@ -28,6 +28,7 @@ export class InputController {
   private mouseAimActive = false;
   private lastMouseMove = 0;
   private touchSprint = false;
+  private attackHeld = false;
   private readonly raycaster = new THREE.Raycaster();
   private readonly groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   private readonly aimPoint = new THREE.Vector3();
@@ -71,6 +72,7 @@ export class InputController {
     this.pointerState.active = false;
     this.pointerState.id = null;
     this.touchSprint = false;
+    this.attackHeld = false;
     this.updateKnob();
   };
 
@@ -88,8 +90,13 @@ export class InputController {
   private readonly onCanvasPointerDown = (event: PointerEvent) => {
     if (event.pointerType === 'mouse' && event.button === 0) {
       this.onCanvasPointerMove(event);
+      this.attackHeld = true;
       this.press('attack', CONFIG.input.bufferSeconds);
     }
+  };
+
+  private readonly onCanvasPointerUp = () => {
+    this.attackHeld = false;
   };
 
   private readonly onContextMenu = (event: MouseEvent) => event.preventDefault();
@@ -128,10 +135,22 @@ export class InputController {
   private bindActionButton(button: HTMLElement, action: InputAction): void {
     const down = (event: PointerEvent) => {
       event.preventDefault();
+      if (action === 'attack') this.attackHeld = true;
       this.press(action, action === 'attack' || action === 'dash' ? CONFIG.input.bufferSeconds : 0);
     };
+    const up = () => {
+      if (action === 'attack') this.attackHeld = false;
+    };
     button.addEventListener('pointerdown', down);
-    this.cleanups.push(() => button.removeEventListener('pointerdown', down));
+    button.addEventListener('pointerup', up);
+    button.addEventListener('pointercancel', up);
+    button.addEventListener('pointerleave', up);
+    this.cleanups.push(() => {
+      button.removeEventListener('pointerdown', down);
+      button.removeEventListener('pointerup', up);
+      button.removeEventListener('pointercancel', up);
+      button.removeEventListener('pointerleave', up);
+    });
   }
 
   private readonly cleanups: Array<() => void> = [];
@@ -151,6 +170,7 @@ export class InputController {
     window.addEventListener('blur', this.onBlur);
     this.canvas.addEventListener('pointermove', this.onCanvasPointerMove);
     this.canvas.addEventListener('pointerdown', this.onCanvasPointerDown);
+    window.addEventListener('pointerup', this.onCanvasPointerUp);
     this.canvas.addEventListener('contextmenu', this.onContextMenu);
     this.stick.addEventListener('pointerdown', this.onStickDown);
     this.stick.addEventListener('pointermove', this.onStickMove);
@@ -193,6 +213,10 @@ export class InputController {
 
   isSprintHeld(): boolean {
     return this.touchSprint || this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+  }
+
+  isAttackHeld(): boolean {
+    return this.attackHeld;
   }
 
   /** Mouse ground aim until the mouse goes idle, then movement keys take over. */
@@ -244,6 +268,7 @@ export class InputController {
     window.removeEventListener('blur', this.onBlur);
     this.canvas.removeEventListener('pointermove', this.onCanvasPointerMove);
     this.canvas.removeEventListener('pointerdown', this.onCanvasPointerDown);
+    window.removeEventListener('pointerup', this.onCanvasPointerUp);
     this.canvas.removeEventListener('contextmenu', this.onContextMenu);
     this.stick.removeEventListener('pointerdown', this.onStickDown);
     this.stick.removeEventListener('pointermove', this.onStickMove);

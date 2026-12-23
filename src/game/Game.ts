@@ -10,17 +10,27 @@ import { Campfire } from '../systems/Campfire';
 import { CameraRig } from '../systems/CameraRig';
 import { DebugTools, type DebugTuning } from '../systems/DebugTools';
 import { Hud } from '../systems/Hud';
+import { Screens } from '../systems/Screens';
 import { VfxSystem } from '../systems/VfxSystem';
 import { World } from '../systems/World';
 import { createSeededRandom } from '../utils/random';
 import { CONFIG, type InfectedKind } from './config';
+import {
+  CHARACTER_IDS, emptyPerks, drawPerkChoices, loadProgress, saveProgress,
+  xpForLevel, characterUnlocked,
+  type CharacterId, type PerkId, type PerkStacks, type PersistentState,
+} from './progression';
 import type { DeathCause, GameDiagnostics, GamePhase } from './types';
 
 const MAX_INFECTED = CONFIG.infected.maxActive;
 const WOOD_COUNT = CONFIG.resource.maxWoodOnGround;
 const BERRY_COUNT = CONFIG.resource.maxBushes;
-const BEST_SCORE_KEY = 'last-ember-best-score';
 
+type Arrow = {
+  mesh: THREE.Mesh;
+  velocity: THREE.Vector3;
+  life: number;
+};
 
 export class Game {
   private readonly renderer: THREE.WebGLRenderer;
@@ -30,12 +40,17 @@ export class Game {
   private readonly world: World;
   private readonly campfire = new Campfire();
   private readonly player = new Player();
+  private readonly previewPlayer = new Player();
   private readonly vfx: VfxSystem;
   private readonly audio = new AudioSystem();
   private readonly hud: Hud;
+  private readonly screens: Screens;
   private readonly cameraRig = new CameraRig(this.camera);
   private readonly infected: Infected[] = [];
   private readonly resources: ResourceNode[] = [];
+  private readonly arrows: Arrow[] = [];
+  private readonly arrowGeo = new THREE.CylinderGeometry(0.03, 0.03, 0.8, 5);
+  private readonly arrowMat = new THREE.MeshStandardMaterial({ color: '#e8dfc8', roughness: 0.6 });
   private readonly aim = new THREE.Vector2(0, 1);
   private readonly obstacles: CircleObstacle[] = [];
   private readonly tuning: DebugTuning = { cameraLag: 0.16, exposure: 1.08, maxDpr: 2 };
@@ -45,6 +60,7 @@ export class Game {
     () => this.render(),
   );
 
+  private progress: PersistentState = loadProgress();
   private phase: GamePhase = 'menu';
   private day = 1;
   private phaseTimer = CONFIG.dayDuration;
@@ -55,7 +71,14 @@ export class Game {
   private frame = 0;
   private score = 0;
   private kills = 0;
-  private bestScore = 0;
+  private level = 1;
+  private xp = 0;
+  private perks: PerkStacks = emptyPerks();
+  private pendingLevelUps = 0;
+  private nightKills = 0;
+  private nightResources = 0;
+  private nightXp = 0;
+  private bossKilled = false;
   private paused = false;
   private endless = false;
   private spawnedThisNight = 0;
@@ -68,14 +91,21 @@ export class Game {
   private restartConfirmTimer = 0;
   private starvationTickTimer = 0;
   private coldTickTimer = 0;
+  private loadingTimer = 0;
+  private introTimer = 0;
+  private introCaptionIndex = -1;
+  private tutorialActive = false;
+  private tutorialStep = 0;
+  private tutorialStartDistance = 0;
+  private wasBowDrawing = false;
   private rng = createSeededRandom(1);
   private pausedForScreenshot = false;
-  private reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  private reducedMotion = false;
+  private screenShake = true;
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     this.renderer = createRenderer(canvas);
     this.renderer.toneMappingExposure = this.tuning.exposure;
-    this.bestScore = this.readBestScore();
 
     const stick = this.getElement('#touch-stick');
     const knob = this.getElement('#touch-knob');
@@ -91,8 +121,10 @@ export class Game {
     this.world = new World(this.scene, this.rng);
     this.obstacles.push(...this.world.obstacles, { x: 0, z: 0, radius: CONFIG.fire.solidRadius });
     this.vfx = new VfxSystem(this.scene);
-    this.scene.add(this.campfire.group);
-    this.scene.add(this.player.group);
+    this.scene.add(this.campfire.group, this.player.group);
+    this.previewPlayer.group.position.set(0, 0, 0);
+    this.previewPlayer.group.visible = false;
+    this.scene.add(this.previewPlayer.group);
 
     for (let i = 0; i < MAX_INFECTED; i += 1) {
       const enemy = new Infected('shambler', i * 1.7);
@@ -102,15 +134,53 @@ export class Game {
     this.createResources();
 
     this.hud = new Hud({
-      onPrimary: () => this.handlePrimaryButton(),
-      onSecondary: () => this.continueEndless(),
       onMute: () => {
         this.hud.setMuted(this.audio.toggleMute());
         if (!this.audio.isMuted) this.hud.setVolume(this.audio.currentVolume);
       },
-      onVolume: (volume) => this.audio.setVolume(volume),
-      onPause: () => this.togglePause(),
+      onVolume: (volume) => {
+        this.audio.setVolume(volume);
+        this.progress.volume = volume;
+        saveProgress(this.progress);
+      },
+      onPause: () => this.openPause(),
+      onRestart: () => this.requestRestart(),
     });
+
+    this.screens = new Screens({
+      onPlay: () => this.beginRun(false),
+      onIntroSkip: () => this.finishIntro(),
+      onCharacterSelect: (id) => this.selectPreview(id),
+      onCharacterPlay: (id) => {
+        this.progress.selectedCharacter = id;
+        saveProgress(this.progress);
+        this.beginRun(false);
+      },
+      onStartTutorial: () => this.beginRun(true),
+      onPerkChosen: (perk) => this.applyPerk(perk),
+      onNightContinue: () => this.continueFromNightSummary(),
+      onResume: () => this.resumeGame(),
+      onRestart: () => {
+        this.saveBestScore();
+        this.beginRun(this.tutorialActive);
+      },
+      onMainMenu: () => this.showMenu(),
+      onEndless: () => {
+        this.endless = true;
+        this.day += 1;
+        this.startDay();
+        this.screens.show('none');
+        this.audio.setQuiet(false);
+        this.hud.setGameplayActive(true);
+        this.cameraRig.snapTo(this.player.group.position);
+      },
+      onSettingsChanged: (state) => {
+        this.progress = state;
+        saveProgress(state);
+        this.applyPreferences();
+      },
+      onTutorialSkip: () => this.finishTutorial(),
+    }, this.progress);
 
     this.debugTools = new DebugTools(this.tuning, () => {
       this.renderer.toneMappingExposure = this.tuning.exposure;
@@ -122,44 +192,18 @@ export class Game {
     canvas.addEventListener('webglcontextlost', this.onContextLost);
     canvas.addEventListener('webglcontextrestored', this.onContextRestored);
 
+    this.applyPreferences();
     this.resetRun(false);
-    this.phase = 'menu';
-    this.hud.setOverlay('menu');
-    this.hud.setVolume(this.audio.currentVolume);
-    this.hud.setMuted(this.audio.isMuted);
-    this.audio.setQuiet(true);
-    this.cameraRig.snapTo(this.player.group.position);
+    this.startLoading();
     resizeRenderer(this.renderer, this.camera, this.tuning.maxDpr);
-    this.installTestHooks();
-    this.publishDiagnostics();
+    if (import.meta.env.DEV) {
+      this.installTestHooks();
+      this.publishDiagnostics();
+    }
   }
 
   start(): void {
     this.loop.start();
-  }
-
-  private readonly onWindowBlur = () => {
-    if (this.isPlayablePhase() && !this.paused) this.togglePause();
-  };
-
-  private readonly onVisibilityChange = () => {
-    if (document.hidden) this.onWindowBlur();
-  };
-
-  private readonly onContextLost = (event: Event) => {
-    event.preventDefault();
-    this.showWebglError('The graphics context was lost. Wait for recovery or reload the page.');
-  };
-
-  private readonly onContextRestored = () => {
-    document.getElementById('webgl-error')?.classList.add('hidden');
-  };
-
-  private showWebglError(message: string): void {
-    const panel = document.getElementById('webgl-error');
-    const text = document.getElementById('webgl-error-message');
-    if (text) text.textContent = message;
-    panel?.classList.remove('hidden');
   }
 
   dispose(): void {
@@ -174,12 +218,17 @@ export class Game {
     this.world.dispose();
     this.campfire.dispose();
     this.player.dispose();
+    this.previewPlayer.dispose();
     this.vfx.dispose();
     for (const enemy of this.infected) enemy.dispose();
     for (const node of this.resources) node.dispose();
+    this.arrowGeo.dispose();
+    this.arrowMat.dispose();
     this.renderer.dispose();
-    window.__THREE_GAME_DIAGNOSTICS__ = undefined;
-    window.__THREE_GAME_TEST_HOOKS__ = undefined;
+    if (import.meta.env.DEV) {
+      window.__THREE_GAME_DIAGNOSTICS__ = undefined;
+      window.__THREE_GAME_TEST_HOOKS__ = undefined;
+    }
   }
 
   private update(delta: number, elapsed: number): void {
@@ -188,45 +237,68 @@ export class Game {
     this.visualTime = elapsed;
     this.input.tick(delta);
 
-    const playable = this.isPlayablePhase();
-    if (this.input.consume('pause')) {
-      if (this.paused || playable) this.togglePause();
-    }
-    this.restartConfirmTimer = Math.max(0, this.restartConfirmTimer - delta);
-    if (this.input.consume('restart') && this.phase !== 'menu') {
-      this.requestRestart();
-    }
-
-    if (this.pausedForScreenshot) {
+    const screen = this.screens.activeScreen;
+    if (screen === 'loading') {
+      this.loadingTimer += delta;
+      this.screens.setLoadingProgress(this.loadingTimer / 0.85);
+      this.campfire.update(delta * 0.4, elapsed, false, false);
+      if (this.loadingTimer >= 0.85) {
+        if (!this.progress.introSeen && !this.pausedForScreenshot) this.startIntro();
+        else this.showMenu();
+      }
       this.publishDiagnostics();
       return;
     }
 
-    const active = playable && !this.paused;
-    if (!active) {
-      // Flames keep flickering on menus/overlays without consuming fuel.
-      if (this.player.dead) this.player.update(delta, this.visualTime, this.input, this.aim, this.obstacles);
-      this.campfire.update(delta * 0.35, this.visualTime, false, false);
+    if (screen === 'intro') {
+      this.updateIntro(delta);
+      this.publishDiagnostics();
+      return;
+    }
+
+    if (screen === 'characters') {
+      this.previewPlayer.group.rotation.y += delta * 0.6;
+      this.campfire.update(delta * 0.35, elapsed, false, false);
+      this.publishDiagnostics();
+      return;
+    }
+
+    if (this.input.consume('pause')) {
+      if (screen === 'none') this.openPause();
+      else if (this.paused) this.resumeGame();
+    }
+    this.restartConfirmTimer = Math.max(0, this.restartConfirmTimer - delta);
+    if (this.input.consume('restart') && screen === 'none') this.requestRestart();
+
+    if (this.pausedForScreenshot || screen !== 'none' || this.paused) {
+      if (this.player.dead) this.player.update(delta, elapsed, this.input, this.aim, this.obstacles);
+      this.campfire.update(delta * 0.35, elapsed, false, false);
       this.vfx.update(delta);
+      this.screens.clearOffscreenArrows();
       this.publishDiagnostics();
       return;
     }
 
     this.elapsed += delta;
     this.phaseTimer -= delta;
-
     this.updatePhase();
     this.updatePlayer(delta);
     this.updateCampfire(delta);
     this.updateResources(delta);
     this.updateInfected(delta);
+    this.updateArrows(delta);
     this.updateLighting(delta);
     this.vfx.update(delta);
-    this.cameraRig.update(delta, this.player.group.position, this.tuning.cameraLag, this.reducedMotion);
+    this.cameraRig.update(delta, this.player.group.position, this.tuning.cameraLag, this.reducedMotion || !this.screenShake);
     const occluderTargets = [this.player.group.position];
     for (const enemy of this.infected) if (enemy.alive) occluderTargets.push(enemy.group.position);
     this.world.updateOcclusion(this.camera, occluderTargets, delta);
+    this.screens.updateOffscreenArrows(
+      this.camera,
+      this.infected.filter((e) => e.alive).map((e) => e.group.position),
+    );
     this.audio.update(delta, this.nightFactor, this.campfire.burning);
+    this.updateTutorial(delta);
     this.hud.update(this.buildHudState());
     this.publishDiagnostics();
   }
@@ -235,30 +307,227 @@ export class Game {
     this.renderer.render(this.scene, this.camera);
   }
 
-  private isPlayablePhase(): boolean {
-    return this.phase === 'day' || this.phase === 'night' || this.phase === 'dawn';
+  // ---- Screen flow -------------------------------------------------------
+
+  private startLoading(): void {
+    this.loadingTimer = 0;
+    this.screens.show('loading');
+    this.screens.setLoadingProgress(0, 'Keep the last ember alive.');
   }
+
+  private startIntro(): void {
+    this.introTimer = 0;
+    this.introCaptionIndex = -1;
+    this.campfire.fuel = 0;
+    this.nightFactor = 1;
+    this.world.setNightFactor(1);
+    this.player.group.visible = true;
+    this.player.group.position.set(0, 0, 2.2);
+    this.previewPlayer.group.visible = false;
+    this.camera.position.set(-3.5, 5.5, 6.5);
+    this.camera.lookAt(0, 0.8, 0);
+    this.screens.show('intro');
+    this.screens.setIntroCaption('');
+  }
+
+  private updateIntro(delta: number): void {
+    this.introTimer += delta;
+    const t = Math.min(1, this.introTimer / CONFIG.intro.duration);
+    const captions = CONFIG.intro.captionTimes;
+    for (let i = captions.length - 1; i >= 0; i -= 1) {
+      if (this.introTimer >= captions[i] && this.introCaptionIndex !== i) {
+        this.introCaptionIndex = i;
+        this.screens.setIntroCaption(CONFIG.intro.captions[i]);
+        break;
+      }
+    }
+    // Survivor lights the fire; camera pulls back; red eyes appear in the trees.
+    if (this.introTimer > 1.5 && this.campfire.fuel === 0) {
+      this.campfire.fuel = 60;
+      this.vfx.ring(0, 0, '#ff9b45', 0.5, 4, 0.7);
+      this.audio.refuel();
+    }
+    if (this.introTimer > 6.5 && this.introCaptionIndex === 1) {
+      this.spawnEnemy('shambler', -11, -9);
+      this.spawnEnemy('shambler', 11, -10);
+    }
+    this.campfire.update(delta * 0.6, this.visualTime, true, false);
+    for (const enemy of this.infected) {
+      if (enemy.group.visible) enemy.update(delta * 0.15, this.visualTime, this.player.group.position, this.obstacles, false);
+    }
+    const radius = 6.5 + t * 11;
+    this.camera.position.set(-3.5 - t * 3, 5.5 + t * 9, 6.5 + t * 6);
+    this.camera.lookAt(0, 0.8 + radius * 0.02, -t * 2);
+    this.audio.update(delta, 1, this.campfire.burning);
+    if (this.introTimer >= CONFIG.intro.duration) this.finishIntro();
+  }
+
+  private finishIntro(): void {
+    this.progress.introSeen = true;
+    saveProgress(this.progress);
+    for (const enemy of this.infected) {
+      enemy.group.visible = false;
+      enemy.alive = false;
+      enemy.dying = false;
+    }
+    this.showMenu();
+  }
+
+  private showMenu(): void {
+    this.phase = 'menu';
+    this.paused = false;
+    this.nightFactor = 0.25;
+    this.world.setNightFactor(0.25);
+    this.player.group.visible = true;
+    this.player.group.position.set(0, 0, 3.2);
+    this.player.group.rotation.y = Math.PI;
+    this.previewPlayer.group.visible = false;
+    this.campfire.fuel = 75;
+    this.screens.setBestScore(this.progress.bestScore);
+    this.screens.show('menu');
+    this.hud.setGameplayActive(false);
+    this.audio.setQuiet(true);
+    this.cameraRig.snapTo(this.player.group.position);
+  }
+
+  private selectPreview(id: CharacterId): void {
+    this.previewPlayer.configure(id, emptyPerks());
+    this.previewPlayer.reset();
+    this.previewPlayer.group.position.set(-7, 0, 0);
+    this.previewPlayer.group.visible = true;
+    this.player.group.visible = false;
+    this.camera.position.set(-7, 2.1, 4.2);
+    this.camera.lookAt(-4.5, 1, 0);
+  }
+
+  private beginRun(withTutorial: boolean): void {
+    this.resetRun(true);
+    this.tutorialActive = withTutorial;
+    this.tutorialStep = 0;
+    this.tutorialStartDistance = 0;
+    this.screens.setTutorialVisible(withTutorial, this.tutorialStepText());
+    this.screens.show('none');
+    this.hud.setGameplayActive(true);
+    this.audio.setQuiet(false);
+    this.cameraRig.snapTo(this.player.group.position);
+  }
+
+  private openPause(): void {
+    if (this.paused || this.screens.activeScreen !== 'none') return;
+    this.paused = true;
+    this.input.clearActions();
+    this.audio.setQuiet(true);
+    this.screens.show('pause');
+    this.hud.setGameplayActive(false);
+  }
+
+  private resumeGame(): void {
+    this.paused = false;
+    this.input.clearActions();
+    this.audio.setQuiet(false);
+    this.screens.show('none');
+    this.hud.setGameplayActive(true);
+  }
+
+  private applyPerk(perk: PerkId): void {
+    this.perks[perk] = Math.min(CONFIG.progression.perkMaxStacks, this.perks[perk] + 1);
+    const previousMax = this.player.maxHealth;
+    this.player.configure(this.screens.activeCharacter, this.perks);
+    if (this.player.maxHealth > previousMax) {
+      this.player.health += this.player.maxHealth - previousMax;
+    }
+    this.pendingLevelUps -= 1;
+    this.audio.levelUp();
+    if (this.pendingLevelUps > 0) this.showLevelUp();
+    else {
+      this.screens.show('none');
+      this.hud.setGameplayActive(true);
+      this.audio.setQuiet(false);
+    }
+  }
+
+  private showLevelUp(): void {
+    const choices = drawPerkChoices(this.perks, this.rng);
+    if (choices.length === 0) {
+      this.pendingLevelUps = 0;
+      this.screens.show('none');
+      this.hud.setGameplayActive(true);
+      return;
+    }
+    this.screens.renderPerks(choices, this.level, this.perks);
+    this.screens.show('levelup');
+    this.hud.setGameplayActive(false);
+    this.audio.setQuiet(true);
+  }
+
+  private continueFromNightSummary(): void {
+    if (!this.endless && this.day >= CONFIG.victoryNights) {
+      this.phase = 'victory';
+      this.progress.nightsSurvived = Math.max(this.progress.nightsSurvived, this.day);
+      saveProgress(this.progress);
+      this.saveBestScore();
+      const unlocks = this.checkUnlocks();
+      this.screens.showVictory(this.statSummary(), unlocks);
+      this.hud.setGameplayActive(false);
+      this.audio.setQuiet(true);
+      return;
+    }
+    this.day += 1;
+    this.startDay();
+    if (this.pendingLevelUps > 0) {
+      this.showLevelUp();
+      return;
+    }
+    this.screens.show('none');
+    this.hud.setGameplayActive(true);
+    this.audio.setQuiet(false);
+    this.cameraRig.snapTo(this.player.group.position);
+  }
+
+  private checkUnlocks(): string[] {
+    const before = CHARACTER_IDS.filter((id) => characterUnlocked(id, this.progress));
+    this.progress.nightsSurvived = Math.max(this.progress.nightsSurvived, this.day);
+    this.progress.maxLevel = Math.max(this.progress.maxLevel, this.level);
+    saveProgress(this.progress);
+    const after = CHARACTER_IDS.filter((id) => characterUnlocked(id, this.progress));
+    return after.filter((id) => !before.includes(id)).map((id) => CONFIG.characters[id].name);
+  }
+
+  private applyPreferences(): void {
+    this.reducedMotion = this.progress.reducedMotion || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    this.screenShake = this.progress.screenShake;
+    this.tuning.maxDpr = this.progress.quality === 'low' ? 1 : this.progress.quality === 'medium' ? 1.5 : 2;
+    this.world.setQuality(this.progress.quality);
+    this.audio.setVolume(this.progress.volume);
+    this.audio.setLevels(this.progress.music, this.progress.sfx);
+    this.hud?.setVolume(this.progress.volume);
+    this.hud?.setMuted(this.audio.isMuted || this.progress.volume === 0);
+  }
+
+  // ---- Phase transitions ------------------------------------------------
 
   private updatePhase(): void {
     if (this.phaseTimer > 0) return;
-    if (this.phase === 'day') {
-      this.startNight();
-    } else if (this.phase === 'night') {
-      this.startDawn();
-    } else if (this.phase === 'dawn') {
-      if (!this.endless && this.day >= CONFIG.victoryNights) {
-        this.phase = 'victory';
-        this.score += 250;
-        this.saveBestScore();
-        this.hud.update(this.buildHudState());
-        this.audio.setQuiet(true);
-        this.audio.phaseChange(false);
-        this.hud.setOverlay('victory', this.statSummary());
-      } else {
-        this.day += 1;
-        this.startDay();
-      }
+    if (this.phase === 'day') this.startNight();
+    else if (this.phase === 'night') this.startDawn();
+    else if (this.phase === 'dawn') {
+      this.progress.nightsSurvived = Math.max(this.progress.nightsSurvived, this.day);
+      saveProgress(this.progress);
+      this.showNightSummary();
     }
+  }
+
+  private showNightSummary(): void {
+    this.screens.showNightSummary({
+      ...this.statSummary(),
+      resources: this.nightResources,
+      fire: Math.round(this.campfire.fuel),
+      xpEarned: this.nightXp,
+      boss: this.bossKilled,
+    });
+    this.hud.setGameplayActive(false);
+    this.audio.setQuiet(true);
+    this.addXp(CONFIG.progression.xpNight);
   }
 
   private startDay(): void {
@@ -267,6 +536,10 @@ export class Game {
     this.phaseTimer = CONFIG.dayDuration;
     this.dayStragglerTimer = 13;
     this.dayStragglers = 0;
+    this.nightKills = 0;
+    this.nightResources = 0;
+    this.nightXp = 0;
+    this.bossKilled = false;
     this.audio.phaseChange(false);
     this.vfx.ring(0, 0, '#f5b24c', 1, 6, 0.65);
   }
@@ -281,6 +554,7 @@ export class Game {
     this.audio.phaseChange(true);
     this.hud.flashStatus('#e25249');
     this.vfx.ring(0, 0, '#ff6a3d', 1, 5.5, 0.55);
+    if (this.day === CONFIG.victoryNights) this.spawnBoss();
   }
 
   private startDawn(): void {
@@ -288,35 +562,44 @@ export class Game {
     this.phaseDuration = CONFIG.dawnBurnDuration;
     this.phaseTimer = CONFIG.dawnBurnDuration;
     this.score += 100;
-    for (const enemy of this.infected) {
-      if (enemy.alive) enemy.dawnBurning = true;
-    }
+    for (const enemy of this.infected) if (enemy.alive) enemy.dawnBurning = true;
     this.audio.phaseChange(false);
     this.hud.flashStatus('#f5b24c');
   }
 
+  // ---- Gameplay ---------------------------------------------------------
+
   private updatePlayer(delta: number): void {
     this.input.readMovement(this.moveVector);
     this.input.readAim(this.player.group.position, this.camera, this.moveVector, this.aim);
+    const beforeX = this.player.group.position.x;
+    const beforeZ = this.player.group.position.z;
     this.player.update(delta, this.visualTime, this.input, this.aim, this.obstacles);
-
+    if (this.tutorialActive && this.tutorialStep === 0) {
+      this.tutorialStartDistance += Math.hypot(
+        this.player.group.position.x - beforeX,
+        this.player.group.position.z - beforeZ,
+      );
+    }
     if (this.input.consume('dash') && this.player.tryDash(this.moveVector)) {
       this.audio.dash();
       this.vfx.ring(this.player.group.position.x, this.player.group.position.z, '#8cd8c2', 0.4, 1.9, 0.25);
+      if (this.tutorialActive && this.tutorialStep === 5) this.advanceTutorial();
     }
-
     if (this.input.consume('eat') && this.player.eat()) {
       this.audio.eat();
       this.vfx.burst(this.player.group.position.x, 1.1, this.player.group.position.z, '#e96b70', 6, 2);
       this.hud.flashStatus('#78b86d');
+      if (this.tutorialActive && this.tutorialStep === 3) this.advanceTutorial();
     }
 
-    if (this.input.consume('attack')) {
+    if (this.player.character === 'hunter') {
+      this.updateBow(delta);
+    } else if (this.input.consume('attack')) {
       this.player.tryAttack();
+      if (this.tutorialActive && this.tutorialStep === 4) this.advanceTutorial();
     }
-    if (this.player.consumeSwingStrike()) {
-      this.performAttack();
-    }
+    if (this.player.consumeSwingStrike()) this.performAttack();
 
     this.player.hunger = Math.max(0, this.player.hunger - CONFIG.player.hungerDrain * delta);
     this.starvationTickTimer = Math.max(0, this.starvationTickTimer - delta);
@@ -334,6 +617,17 @@ export class Game {
       }
     }
 
+    // Medic heals slowly near a lit campfire.
+    if (this.player.fireHealPerSec > 0 && this.campfire.burning) {
+      const dist = Math.hypot(this.player.group.position.x, this.player.group.position.z);
+      if (dist <= CONFIG.fire.feedRadius + 1.5) {
+        this.player.health = Math.min(
+          this.player.maxHealth,
+          this.player.health + this.player.fireHealPerSec * this.player.healingMultiplier * delta,
+        );
+      }
+    }
+
     this.coldTickTimer = Math.max(0, this.coldTickTimer - delta);
     if (this.phase === 'night' && !this.campfire.burning) {
       this.player.health = Math.max(0, this.player.health - CONFIG.fire.coldDamage * delta);
@@ -342,13 +636,79 @@ export class Game {
         this.audio.cold();
         this.hud.flashDamage(0.28);
       }
-      if (this.player.health <= 0) {
-        this.triggerGameOver('cold');
-      }
+      if (this.player.health <= 0) this.triggerGameOver('cold');
     }
   }
 
   private readonly moveVector = new THREE.Vector2();
+
+  private updateBow(delta: number): void {
+    const held = this.input.isAttackHeld();
+    if (held && this.player.arrows > 0 && this.player.attackCooldown <= 0) {
+      this.player.bowDraw = Math.min(1, this.player.bowDraw + delta / CONFIG.bow.drawTime);
+      this.wasBowDrawing = true;
+      return;
+    }
+    if (this.wasBowDrawing && !held) {
+      this.wasBowDrawing = false;
+      if (this.player.bowDraw >= 0.25 && this.player.arrows > 0) {
+        this.fireArrow(0.6 + this.player.bowDraw * 0.4);
+        this.player.attackCooldown = CONFIG.attack.cooldown;
+        if (this.tutorialActive && this.tutorialStep === 4) this.advanceTutorial();
+      }
+      this.player.bowDraw = 0;
+      return;
+    }
+    if (this.input.consume('attack')) {
+      this.fireArrow(0.75);
+      this.player.attackCooldown = CONFIG.attack.cooldown;
+      if (this.tutorialActive && this.tutorialStep === 4) this.advanceTutorial();
+    }
+    this.player.bowDraw = Math.max(0, this.player.bowDraw - delta * 3);
+  }
+
+  private fireArrow(power: number): void {
+    const pos = this.player.group.position;
+    const mesh = new THREE.Mesh(this.arrowGeo, this.arrowMat);
+    mesh.position.set(pos.x + this.player.facing.x * 0.7, 1.0, pos.z + this.player.facing.y * 0.7);
+    mesh.rotation.set(Math.PI / 2, 0, -Math.atan2(this.player.facing.x, this.player.facing.y));
+    mesh.castShadow = true;
+    this.scene.add(mesh);
+    this.arrows.push({
+      mesh,
+      velocity: new THREE.Vector3(this.player.facing.x, 0, this.player.facing.y).multiplyScalar(CONFIG.bow.arrowSpeed),
+      life: CONFIG.bow.arrowRange / CONFIG.bow.arrowSpeed,
+    });
+    this.player.arrows -= 1;
+    this.audio.bowShoot();
+    this.vfx.ring(mesh.position.x, mesh.position.z, '#e8dfc8', 0.2, 0.9, 0.18);
+    void power;
+  }
+
+  private updateArrows(delta: number): void {
+    for (let i = this.arrows.length - 1; i >= 0; i -= 1) {
+      const arrow = this.arrows[i];
+      arrow.life -= delta;
+      arrow.mesh.position.addScaledVector(arrow.velocity, delta);
+      let hit = false;
+      for (const enemy of this.infected) {
+        if (!enemy.alive) continue;
+        const dx = arrow.mesh.position.x - enemy.group.position.x;
+        const dz = arrow.mesh.position.z - enemy.group.position.z;
+        if (dx * dx + dz * dz > (enemy.radius + CONFIG.bow.radius) ** 2) continue;
+        const damage = CONFIG.bow.arrowDamage * this.player.damageMultiplier;
+        const killed = enemy.takeDamage(damage, arrow.velocity.x, arrow.velocity.z, 2.5);
+        this.vfx.burst(enemy.group.position.x, 0.9, enemy.group.position.z, killed ? '#ffb347' : '#e8dfc8', 8, 3.5);
+        if (killed) this.onEnemyKilled(enemy, '#ffb347');
+        hit = true;
+        break;
+      }
+      if (hit || arrow.life <= 0 || Math.hypot(arrow.mesh.position.x, arrow.mesh.position.z) > CONFIG.arenaRadius + 2) {
+        this.scene.remove(arrow.mesh);
+        this.arrows.splice(i, 1);
+      }
+    }
+  }
 
   private performAttack(): void {
     this.audio.swing();
@@ -356,6 +716,8 @@ export class Game {
     const arcX = pos.x + this.player.facing.x * 1.4;
     const arcZ = pos.z + this.player.facing.y * 1.4;
     this.vfx.ring(arcX, arcZ, '#ffe1a6', 0.5, 2.3, 0.22);
+    const attackCooldownFactor = 1 / (1 + this.perks.attackSpeed * CONFIG.perks.attackSpeed);
+    this.player.attackCooldown = Math.max(0.16, CONFIG.attack.cooldown * attackCooldownFactor);
 
     let hits = 0;
     let killedThisSwing = 0;
@@ -367,13 +729,10 @@ export class Game {
       if (dist > CONFIG.attack.range + enemy.radius) continue;
       const dot = (dx * this.player.facing.x + dz * this.player.facing.y) / Math.max(0.001, dist);
       if (dot < Math.cos(CONFIG.attack.halfAngle)) continue;
-
       hits += 1;
       const killed = enemy.takeDamage(
-        CONFIG.attack.damage,
-        dx,
-        dz,
-        CONFIG.attack.knockback,
+        CONFIG.attack.damage * this.player.damageMultiplier,
+        dx, dz, CONFIG.attack.knockback,
       );
       this.vfx.burst(enemy.group.position.x, 0.9, enemy.group.position.z, killed ? '#ffb347' : '#fff0d0', killed ? 12 : 6, 4);
       if (killed) {
@@ -384,14 +743,14 @@ export class Game {
     }
     if (hits > 0) {
       this.audio.hit(killedThisSwing > 0);
-      this.cameraRig.shake(hits > 1 ? 0.28 : 0.16);
+      if (this.screenShake && !this.reducedMotion) this.cameraRig.shake(hits > 1 ? 0.28 : 0.16);
       this.hud.flashStatus('#ffe1a6');
     }
   }
 
   private updateCampfire(delta: number): void {
     const fire = this.campfire;
-    fire.update(delta, this.visualTime, this.phase === 'night');
+    fire.update(delta, this.visualTime, this.phase === 'night', true, this.player.fireBurnMultiplier);
 
     this.feedTimer = Math.max(0, this.feedTimer - delta);
     const dist = Math.hypot(this.player.group.position.x, this.player.group.position.z);
@@ -407,18 +766,20 @@ export class Game {
       this.audio.refuel();
       this.vfx.ring(0, 0, '#ff9b45', 0.8, 3.2, 0.35);
       this.vfx.burst(0, 0.7, 0, '#ffc46b', 8, 3);
+      if (this.tutorialActive && this.tutorialStep === 2) this.advanceTutorial();
     }
   }
 
   private updateResources(delta: number): void {
     const allowRespawn = this.phase === 'day' || this.phase === 'dawn';
     const pos = this.player.group.position;
+    const pickupRadius = CONFIG.resource.pickupRadius + this.player.pickupRadiusBonus;
     for (const node of this.resources) {
       node.update(delta, this.visualTime, allowRespawn, (respawned) => this.relocateResource(respawned));
       if (!node.active) continue;
       const dx = pos.x - node.group.position.x;
       const dz = pos.z - node.group.position.z;
-      if (dx * dx + dz * dz > CONFIG.resource.pickupRadius ** 2) continue;
+      if (dx * dx + dz * dz > pickupRadius ** 2) continue;
 
       const isWood = node.kind === 'wood';
       if (isWood && this.player.wood >= CONFIG.resource.woodCarryLimit) {
@@ -426,13 +787,16 @@ export class Game {
         continue;
       }
       node.collect();
-      if (isWood) this.player.wood += node.amount;
+      if (isWood) this.player.wood += node.amount + this.player.extraWood;
       else this.player.berries += node.amount;
       this.score += isWood ? 2 : 3;
+      this.nightResources += 1;
+      this.addXp(CONFIG.progression.xpResource);
       this.audio.pickup(isWood);
       this.player.triggerPickupAnim();
       this.vfx.burst(node.group.position.x, 0.5, node.group.position.z, isWood ? '#e0b06a' : '#e96b70', 7, 2.8);
       this.hud.flashStatus(isWood ? '#e0b06a' : '#e96b70');
+      if (this.tutorialActive && this.tutorialStep === 1) this.advanceTutorial();
     }
   }
 
@@ -445,11 +809,7 @@ export class Game {
       const z = Math.sin(angle) * radius;
       if (Math.hypot(x - pos.x, z - pos.z) < CONFIG.resource.respawnMinPlayerDistance) continue;
       if (this.obstacles.some((o) => Math.hypot(x - o.x, z - o.z) < o.radius + 1.2)) continue;
-      if (
-        this.resources.some(
-          (other) => other !== node && other.active && Math.hypot(x - other.group.position.x, z - other.group.position.z) < CONFIG.resource.respawnMinResourceDistance,
-        )
-      ) continue;
+      if (this.resources.some((other) => other !== node && other.active && Math.hypot(x - other.group.position.x, z - other.group.position.z) < CONFIG.resource.respawnMinResourceDistance)) continue;
       node.relocate(x, z);
       return;
     }
@@ -462,7 +822,6 @@ export class Game {
 
     for (const enemy of this.infected) {
       if (!enemy.group.visible && !enemy.alive) continue;
-
       const distToFire = Math.hypot(enemy.group.position.x, enemy.group.position.z);
       const burnedByFire = fireProtects && distToFire <= CONFIG.fire.burnRadius;
       enemy.update(delta, this.visualTime, playerPos, this.obstacles, burnedByFire);
@@ -470,25 +829,38 @@ export class Game {
       if (enemy.consumeWindupStarted()) {
         this.vfx.ring(enemy.group.position.x, enemy.group.position.z, '#ff4d3d', 0.3, 1.5, CONFIG.infected.windupDuration);
       }
+      if (enemy.consumeSlamStarted()) {
+        this.vfx.ring(enemy.group.position.x, enemy.group.position.z, '#ff2244', 1, CONFIG.boss.slamRadius / 1.8, CONFIG.boss.slamWindup);
+        this.hud.showToast('BOSS SLAM — get clear!', '#ff2244');
+      }
+      if (enemy.alive && enemy.consumeSlamReady()) {
+        this.audio.bossSlam();
+        if (this.screenShake && !this.reducedMotion) this.cameraRig.shake(0.5);
+        this.vfx.ring(enemy.group.position.x, enemy.group.position.z, '#ff2244', 1, CONFIG.boss.slamRadius, 0.45);
+        this.vfx.burst(enemy.group.position.x, 0.4, enemy.group.position.z, '#ff9b45', 24, 7);
+        if (Math.hypot(playerPos.x - enemy.group.position.x, playerPos.z - enemy.group.position.z) <= CONFIG.boss.slamRadius) {
+          if (this.player.takeDamage(CONFIG.boss.slamDamage)) {
+            this.hud.flashDamage(0.85);
+            this.audio.hurt();
+            if (this.player.health <= 0) this.triggerGameOver('boss');
+          }
+        }
+      }
       if (enemy.alive && burnedByFire) {
-        const killed = enemy.takeDamage(CONFIG.fire.burnDamage * delta, 0, 0, 0);
+        const killed = enemy.takeDamage(CONFIG.fire.burnDamage * this.player.fireBurnMultiplier * delta, 0, 0, 0);
         if (killed) this.onEnemyKilled(enemy, '#ff9b45');
       }
-      // Dawn burns enemies away without awarding kills or score.
-      if (enemy.alive && enemy.dawnBurning) {
-        enemy.takeDamage(65 * delta, 0, 0, 0);
-      }
+      if (enemy.alive && enemy.dawnBurning) enemy.takeDamage(65 * delta, 0, 0, 0);
       if (enemy.alive && enemy.consumeAttackReady()) {
         if (this.player.takeDamage(enemy.damage)) {
           this.audio.hurt();
           this.hud.flashDamage(Math.min(1, 0.45 + enemy.damage / 30));
-          this.cameraRig.shake(0.36);
+          if (this.screenShake && !this.reducedMotion) this.cameraRig.shake(0.36);
           this.vfx.burst(playerPos.x, 1, playerPos.z, '#e25249', 8, 3);
-          if (this.player.health <= 0) this.triggerGameOver('infected');
+          if (this.player.health <= 0) this.triggerGameOver(enemy.kind === 'boss' ? 'boss' : 'infected');
         }
       }
     }
-
     this.separateInfected();
     this.resolvePlayerInfectedOverlap();
   }
@@ -525,20 +897,39 @@ export class Game {
         if (d2 >= minDist * minDist || d2 < 0.00001) continue;
         const d = Math.sqrt(d2);
         const push = Math.min(minDist - d, strength * 0.016) * 0.5;
-        const nx = (dx / d) * push;
-        const nz = (dz / d) * push;
-        a.group.position.x -= nx;
-        a.group.position.z -= nz;
-        b.group.position.x += nx;
-        b.group.position.z += nz;
+        a.group.position.x -= (dx / d) * push;
+        a.group.position.z -= (dz / d) * push;
+        b.group.position.x += (dx / d) * push;
+        b.group.position.z += (dz / d) * push;
       }
     }
   }
 
   private onEnemyKilled(enemy: Infected, color: string): void {
     this.kills += 1;
+    this.nightKills += 1;
     this.score += enemy.score;
+    const xp = enemy.kind === 'boss' ? CONFIG.progression.xpBoss
+      : enemy.kind === 'brute' ? CONFIG.progression.xpBrute
+        : enemy.kind === 'runner' ? CONFIG.progression.xpRunner : CONFIG.progression.xpShambler;
+    this.addXp(xp);
+    if (enemy.kind === 'boss') this.bossKilled = true;
     this.vfx.burst(enemy.group.position.x, 0.8, enemy.group.position.z, color, 10, 3.5);
+  }
+
+  private addXp(amount: number): void {
+    this.xp += amount;
+    this.nightXp += amount;
+    while (this.xp >= xpForLevel(this.level)) {
+      this.xp -= xpForLevel(this.level);
+      this.level += 1;
+      this.pendingLevelUps += 1;
+      this.progress.maxLevel = Math.max(this.progress.maxLevel, this.level);
+      saveProgress(this.progress);
+    }
+    if (this.pendingLevelUps > 0 && this.screens.activeScreen === 'none') {
+      this.showLevelUp();
+    }
   }
 
   private updateSpawning(delta: number): void {
@@ -554,14 +945,9 @@ export class Game {
       return;
     }
     if (this.phase !== 'night') return;
-
     this.waveSpawnTimer -= delta;
     const interval = Math.max(0.65, 2.05 - this.day * 0.2);
-    if (
-      this.waveSpawnTimer <= 0 &&
-      this.spawnedThisNight < this.nightQuota &&
-      this.countAlive() < MAX_INFECTED
-    ) {
+    if (this.waveSpawnTimer <= 0 && this.spawnedThisNight < this.nightQuota && this.countAlive() < MAX_INFECTED) {
       this.waveSpawnTimer = interval;
       this.spawnedThisNight += 1;
       const spot = this.randomEdgePosition();
@@ -582,9 +968,7 @@ export class Game {
       const radius = CONFIG.arenaRadius - 1.5 - this.rng() * 2;
       const x = Math.cos(angle) * radius;
       const z = Math.sin(angle) * radius;
-      if (Math.hypot(x - this.player.group.position.x, z - this.player.group.position.z) > 7) {
-        return { x, z };
-      }
+      if (Math.hypot(x - this.player.group.position.x, z - this.player.group.position.z) > 7) return { x, z };
     }
     return null;
   }
@@ -598,12 +982,18 @@ export class Game {
     };
   }
 
+  private spawnBoss(): void {
+    const spot = this.randomEdgePosition() ?? { x: 0, z: -15 };
+    this.spawnEnemy('boss', spot.x, spot.z);
+    this.hud.showToast('A BOSS STIRS IN THE DARK', '#ff2244');
+    this.audio.bossSlam();
+  }
+
   private spawnEnemy(kind: InfectedKind, x: number, z: number): void {
     const slot = this.infected.find((enemy) => !enemy.group.visible);
     if (!slot) return;
     const index = this.infected.indexOf(slot);
-    const scaling = this.enemyScaling();
-    // Pool meshes are keyed by kind so each archetype keeps its silhouette.
+    const scaling = kind === 'boss' ? { hp: 1, speed: 1, damage: 1 } : this.enemyScaling();
     if (slot.kind !== kind) {
       this.scene.remove(slot.group);
       slot.dispose();
@@ -614,7 +1004,7 @@ export class Game {
     } else {
       slot.spawn(x, z, scaling);
     }
-    this.vfx.ring(x, z, '#b83c3c', 0.3, 1.4, 0.35);
+    this.vfx.ring(x, z, kind === 'boss' ? '#ff2244' : '#b83c3c', 0.3, kind === 'boss' ? 3 : 1.4, 0.35);
   }
 
   private countAlive(): number {
@@ -647,6 +1037,42 @@ export class Game {
     this.world.setNightFactor(this.nightFactor);
   }
 
+  // ---- Tutorial ---------------------------------------------------------
+
+  private tutorialStepText(): string {
+    const steps = [
+      'Move with WASD / stick',
+      'Walk over wood or berries to gather',
+      'Stand near the campfire to feed wood',
+      'Eat berries (Q / EAT)',
+      'Swing your weapon at an infected (Click / J / HIT)',
+      'Dodge an attack (Space / DASH)',
+    ];
+    return steps[this.tutorialStep] ?? '';
+  }
+
+  private advanceTutorial(): void {
+    this.tutorialStep += 1;
+    if (this.tutorialStep >= 6) this.finishTutorial();
+    else this.screens.setTutorialVisible(true, this.tutorialStepText());
+  }
+
+  private finishTutorial(): void {
+    this.tutorialActive = false;
+    this.progress.tutorialDone = true;
+    saveProgress(this.progress);
+    this.screens.setTutorialVisible(false);
+    this.hud.showToast('Tutorial complete — survive the night!', '#a6e2c8');
+  }
+
+  private updateTutorial(delta: number): void {
+    if (!this.tutorialActive) return;
+    if (this.tutorialStep === 0 && this.tutorialStartDistance > 2) this.advanceTutorial();
+    void delta;
+  }
+
+  // ---- Setup / reset ----------------------------------------------------
+
   private createResources(): void {
     for (let i = 0; i < WOOD_COUNT; i += 1) {
       const spot = this.resourceSpot(i, WOOD_COUNT, 3.8 + (i % 3) * 3.6);
@@ -677,9 +1103,15 @@ export class Game {
   }
 
   private resetRun(beginPlay: boolean): void {
+    const character = this.screens?.activeCharacter ?? this.progress.selectedCharacter;
     this.day = 1;
     this.score = 0;
     this.kills = 0;
+    this.level = 1;
+    this.xp = 0;
+    this.perks = emptyPerks();
+    this.pendingLevelUps = 0;
+    this.player.configure(character, this.perks);
     this.elapsed = 0;
     this.endless = false;
     this.paused = false;
@@ -689,9 +1121,12 @@ export class Game {
     this.starvationTickTimer = 0;
     this.coldTickTimer = 0;
     this.deathCause = 'cold';
+    this.tutorialActive = false;
     this.player.reset();
     this.campfire.reset();
     this.vfx.clear();
+    for (const arrow of this.arrows) this.scene.remove(arrow.mesh);
+    this.arrows.length = 0;
     for (const enemy of this.infected) {
       enemy.group.visible = false;
       enemy.alive = false;
@@ -703,62 +1138,24 @@ export class Game {
       node.group.visible = true;
       node.respawnTimer = 0;
     }
+    this.player.group.visible = true;
+    this.previewPlayer.group.visible = false;
     this.world.setNightFactor(0);
     this.cameraRig.snapTo(this.player.group.position);
     this.input.clearActions();
     this.audio.setQuiet(!beginPlay);
     this.startDay();
-    if (beginPlay) {
-      this.phase = 'day';
-      this.hud.setOverlay('none');
-    } else {
-      this.phase = 'menu';
-      this.hud.setOverlay('menu');
-    }
-    this.hud.update(this.buildHudState());
-  }
-
-  private handlePrimaryButton(): void {
-    if (this.phase === 'victory') {
-      this.resetRun(true);
-      return;
-    }
-    if (this.phase === 'game-over') {
-      this.resetRun(true);
-      return;
-    }
-    if (this.paused) {
-      this.togglePause();
-      return;
-    }
-    if (this.phase === 'menu') {
-      this.resetRun(true);
-    }
-  }
-
-  private continueEndless(): void {
-    this.audio.setQuiet(false);
-    this.endless = true;
-    this.day += 1;
-    this.startDay();
-    this.hud.setOverlay('none');
-  }
-
-  private togglePause(): void {
-    this.paused = !this.paused;
-    this.hud.setOverlay(this.paused ? 'paused' : 'none');
-    this.audio.setQuiet(this.paused);
-    this.input.clearActions();
+    this.phase = beginPlay ? 'day' : 'menu';
   }
 
   private requestRestart(): void {
     if (this.restartConfirmTimer > 0) {
       this.saveBestScore();
-      this.resetRun(true);
+      this.beginRun(this.tutorialActive);
       return;
     }
     this.restartConfirmTimer = CONFIG.player.restartConfirmWindow;
-    this.hud.showToast('Press R again to restart', '#e25249');
+    this.hud.showToast('Press R / ↻ again to restart', '#e25249');
   }
 
   private triggerGameOver(cause: DeathCause = 'cold'): void {
@@ -770,15 +1167,30 @@ export class Game {
     this.saveBestScore();
     this.audio.setQuiet(true);
     this.audio.gameOver();
-    this.hud.setOverlay('game-over', this.statSummary(), cause);
+    const causes: Record<DeathCause, [string, string]> = {
+      cold: ['THE FIRE WENT OUT', 'The night took your warmth. Gather wood and keep the ember alive.'],
+      infected: ['OVERRUN', 'The infected broke through your defences. Hold the fire and fight back.'],
+      starvation: ['STARVED IN THE WOODS', 'Your hunger ran out. Gather berries and eat before it is too late.'],
+      boss: ['CRUSHED BY THE BEHEMOTH', 'The night-3 boss brought the clearing down. Watch for its ground slam.'],
+    };
+    const [title, subtitle] = causes[cause];
+    this.screens.showGameOver(this.statSummary(), title, subtitle, this.checkUnlocks());
+    this.hud.setGameplayActive(false);
   }
 
-  private statSummary(): { days: number; kills: number; score: number; best: number } {
-    const survived = this.phase === 'victory' ? this.day : Math.max(0, this.day - 1);
-    return { days: survived, kills: this.kills, score: this.score, best: this.bestScore };
+  private statSummary(): { days: number; kills: number; score: number; best: number; xp: number; level: number } {
+    return {
+      days: Math.max(0, this.day - 1),
+      kills: this.kills,
+      score: this.score,
+      best: this.bestScore,
+      xp: this.xp,
+      level: this.level,
+    };
   }
 
   private buildHudState() {
+    const cooldownMax = CONFIG.player.dashCooldown * this.player.dodgeCooldownMultiplier;
     return {
       phase: this.phase,
       day: this.day,
@@ -794,6 +1206,14 @@ export class Game {
       wood: this.player.wood,
       berries: this.player.berries,
       infectedActive: this.countAlive(),
+      xp: this.xp,
+      xpNeeded: xpForLevel(this.level),
+      level: this.level,
+      exhausted: this.player.exhausted,
+      abilityLabel: this.player.character === 'hunter' ? 'BOW' : 'DODGE',
+      abilityCooldown: this.player.character === 'hunter' ? this.player.attackCooldown : this.player.dashCooldown,
+      abilityCooldownMax: this.player.character === 'hunter' ? CONFIG.attack.cooldown : cooldownMax,
+      arrows: this.player.character === 'hunter' ? this.player.arrows : -1,
       endless: this.endless,
     };
   }
@@ -809,10 +1229,17 @@ export class Game {
       bestScore: Math.max(this.bestScore, this.score),
       complete: this.phase === 'victory' || this.phase === 'game-over',
       phase: this.phase,
+      screen: this.screens.activeScreen,
       day: this.day,
       phaseRemaining: this.phaseTimer,
       paused: this.paused,
       deathCause: this.phase === 'game-over' ? this.deathCause : null,
+      level: this.level,
+      xp: this.xp,
+      xpNeeded: xpForLevel(this.level),
+      character: this.player.character,
+      perks: { ...this.perks },
+      arrows: this.player.arrows,
       player: {
         position: {
           x: this.player.group.position.x,
@@ -835,6 +1262,7 @@ export class Game {
         active: this.countAlive(),
         kills: this.kills,
         nearest: this.nearestInfectedPosition(),
+        boss: this.infected.some((e) => e.alive && e.kind === 'boss'),
       },
       renderer: {
         calls: info.render.calls,
@@ -854,59 +1282,54 @@ export class Game {
   }
 
   private installTestHooks(): void {
-    if (!import.meta.env.DEV) return;
     window.__THREE_GAME_TEST_HOOKS__ = {
       seed: (value: number) => {
         this.rng = createSeededRandom(value);
-        this.resetRun(true);
+        this.beginRun(false);
       },
       setState: (name: string) => {
-        if (name === 'active-play') this.resetRun(true);
+        if (name === 'active-play') this.beginRun(false);
+        else if (name === 'menu') this.showMenu();
         else if (name === 'night') {
-          this.resetRun(true);
+          this.beginRun(false);
           this.startNight();
         } else if (name === 'dawn') {
-          this.resetRun(true);
+          this.beginRun(false);
           this.startDawn();
+        } else if (name === 'boss') {
+          this.beginRun(false);
+          this.day = CONFIG.victoryNights;
+          this.startNight();
+        } else if (name === 'levelup') {
+          this.beginRun(false);
+          this.level += 1;
+          this.showLevelUp();
         } else if (name === 'game-over') this.triggerGameOver();
         else if (name === 'victory') {
-          this.resetRun(true);
+          this.beginRun(false);
           this.day = CONFIG.victoryNights;
           this.phase = 'victory';
           this.score += 250;
           this.saveBestScore();
-          this.hud.update(this.buildHudState());
-          this.hud.setOverlay('victory', this.statSummary());
+          this.screens.showVictory(this.statSummary(), []);
         } else console.warn(`Unknown test state: ${name}`);
       },
-      setPausedForScreenshot: (paused: boolean) => {
-        this.pausedForScreenshot = paused;
-      },
-      setReducedMotion: (enabled: boolean) => {
-        this.reducedMotion = enabled;
-      },
-      hideDebugUi: (hidden: boolean) => {
-        this.debugTools.setHidden(hidden);
-      },
+      setPausedForScreenshot: (paused: boolean) => { this.pausedForScreenshot = paused; },
+      setReducedMotion: (enabled: boolean) => { this.reducedMotion = enabled; },
+      hideDebugUi: (hidden: boolean) => { this.debugTools.setHidden(hidden); },
     };
   }
 
   private readBestScore(): number {
-    try {
-      return Number(localStorage.getItem(BEST_SCORE_KEY) ?? '0') || 0;
-    } catch {
-      return 0;
-    }
+    return this.progress.bestScore;
   }
 
   private saveBestScore(): void {
     if (this.score <= this.bestScore) return;
     this.bestScore = this.score;
-    try {
-      localStorage.setItem(BEST_SCORE_KEY, String(this.bestScore));
-    } catch {
-      // Storage may be unavailable in private browsing.
-    }
+    this.progress.bestScore = this.bestScore;
+    saveProgress(this.progress);
+    this.screens.setBestScore(this.bestScore);
   }
 
   private getElement(selector: string): HTMLElement {
@@ -914,4 +1337,30 @@ export class Game {
     if (!element) throw new Error(`Missing element: ${selector}`);
     return element;
   }
+
+  private readonly onWindowBlur = () => {
+    if (this.screens.activeScreen === 'none' && !this.paused) this.openPause();
+  };
+
+  private readonly onVisibilityChange = () => {
+    if (document.hidden) this.onWindowBlur();
+  };
+
+  private readonly onContextLost = (event: Event) => {
+    event.preventDefault();
+    this.showWebglError('The graphics context was lost. Wait for recovery or reload the page.');
+  };
+
+  private readonly onContextRestored = () => {
+    document.getElementById('webgl-error')?.classList.remove('active');
+  };
+
+  private showWebglError(message: string): void {
+    const panel = document.getElementById('webgl-error');
+    const text = document.getElementById('webgl-error-message');
+    if (text) text.textContent = message;
+    panel?.classList.add('active');
+  }
+
+  private bestScore = this.readBestScore();
 }

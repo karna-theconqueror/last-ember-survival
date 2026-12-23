@@ -100,7 +100,109 @@ export const CONFIG = {
     endlessSpeedPerDay: 0.05,
     endlessMaxSpeedBonus: 0.5,
     endlessDamagePerDay: 0.15,
+    boss: { hp: 900, speed: 1.55, damage: 26, radius: 1.35, score: 200 },
+  },
+
+  boss: {
+    slamWindup: 1.3,
+    slamRadius: 5.5,
+    slamDamage: 32,
+    slamCooldown: 4.5,
+  },
+
+  progression: {
+    xpShambler: 10,
+    xpRunner: 15,
+    xpBrute: 30,
+    xpBoss: 150,
+    xpResource: 2,
+    xpNight: 50,
+    xpBase: 50,
+    xpStep: 25,
+    perkMaxStacks: 3,
+    // 3-night run yields roughly 520-670 XP; level 6 needs 500 XP.
+    hunterUnlockLevel: 6,
+  },
+
+  perks: {
+    damage: 0.18,
+    attackSpeed: 0.12,
+    maxHealth: 15,
+    maxStamina: 18,
+    moveSpeed: 0.08,
+    pickupRadius: 0.35,
+    fireBurnSlower: 0.18,
+    healing: 0.2,
+  },
+
+  characters: {
+    scout: {
+      name: 'SCOUT',
+      dodgeCooldownMultiplier: 0.85,
+      damageMultiplier: 1,
+      speedMultiplier: 1,
+      maxHealth: 100,
+      extraWood: 0,
+      berryHealBonus: 0,
+      fireHealPerSec: 0,
+      arrowsMax: 0,
+      unlockNights: 0,
+      unlockLevel: 1,
+    },
+    lumberjack: {
+      name: 'LUMBERJACK',
+      dodgeCooldownMultiplier: 1,
+      damageMultiplier: 1.35,
+      speedMultiplier: 0.88,
+      maxHealth: 115,
+      extraWood: 1,
+      berryHealBonus: 0,
+      fireHealPerSec: 0,
+      arrowsMax: 0,
+      unlockNights: 1,
+      unlockLevel: 1,
+    },
+    medic: {
+      name: 'MEDIC',
+      dodgeCooldownMultiplier: 1,
+      damageMultiplier: 0.9,
+      speedMultiplier: 1,
+      maxHealth: 75,
+      extraWood: 0,
+      berryHealBonus: 14,
+      fireHealPerSec: 2.5,
+      arrowsMax: 0,
+      unlockNights: 3,
+      unlockLevel: 1,
+    },
+    hunter: {
+      name: 'HUNTER',
+      dodgeCooldownMultiplier: 1,
+      damageMultiplier: 0.95,
+      speedMultiplier: 1.15,
+      maxHealth: 70,
+      extraWood: 0,
+      berryHealBonus: 0,
+      fireHealPerSec: 0,
+      arrowsMax: 8,
+      unlockNights: 0,
+      unlockLevel: 6,
+    },
+  },
+
+  bow: {
+    drawTime: 0.45,
+    arrowSpeed: 18,
+    arrowDamage: 42,
+    arrowRange: 17,
+    radius: 0.16,
+  },
+
+  intro: {
+    duration: 20,
+    captionTimes: [0, 6.5, 13],
+    captions: ['The world went quiet.', 'Then the nights began.', 'Keep the last ember alive.'],
   },
 };
 
-export type InfectedKind = 'shambler' | 'runner' | 'brute';
+export type InfectedKind = 'shambler' | 'runner' | 'brute' | 'boss';

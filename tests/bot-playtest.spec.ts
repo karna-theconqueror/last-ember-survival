@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { enterGame } from './helpers';
 
 type Snapshot = {
   frame: number;
@@ -41,10 +42,7 @@ test('bot playtest: gathering, night wave, fire feeding, pause and restart', asy
 
   await page.goto('/');
   await expect(page.locator('#game-canvas')).toBeVisible();
-  await page.waitForFunction(() => (window.__THREE_GAME_DIAGNOSTICS__?.frame ?? 0) > 10);
-
-  // Menu -> active play via real button click
-  await page.locator('#primary-button').click();
+  await enterGame(page);
 
   const sample = (): Promise<Snapshot | null> =>
     page.evaluate(() => {
@@ -85,15 +83,19 @@ test('bot playtest: gathering, night wave, fire feeding, pause and restart', asy
       prev = next;
     }
   }
+  // Gathering can trigger a level up; pick a perk to resume.
+  if (await page.locator('#screen-levelup.active').count()) {
+    await page.locator('#perk-cards button').first().click();
+  }
   const afterSweep = await sample();
   expect(distance).toBeGreaterThan(5);
   expect(afterSweep!.score).toBeGreaterThan(before!.score);
 
   // Pause / resume
   await page.keyboard.press('KeyP');
-  await expect(page.locator('#overlay-title')).toHaveText('PAUSED');
+  await expect(page.locator('#screen-pause')).toHaveClass(/active/);
   await page.keyboard.press('KeyP');
-  await expect(page.locator('#overlay')).toHaveClass(/hidden/);
+  await expect(page.locator('#screen-pause')).not.toHaveClass(/active/);
 
   // Night wave spawns infected
   await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.setState('night'));
@@ -106,6 +108,9 @@ test('bot playtest: gathering, night wave, fire feeding, pause and restart', asy
 
   // Chase the nearest infected and swing the bat until one goes down.
   for (let step = 0; step < 28; step += 1) {
+    if (await page.locator('#screen-levelup.active').count()) {
+      await page.locator('#perk-cards button').first().click();
+    }
     const snap = await sample();
     if (!snap || snap.kills > 0) break;
     const target = snap.nearest;
@@ -146,8 +151,8 @@ test('bot playtest: gathering, night wave, fire feeding, pause and restart', asy
 
   // Fail and restart
   await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.setState('game-over'));
-  await expect(page.locator('#overlay-title')).toHaveText('THE FIRE WENT OUT');
-  await page.locator('#primary-button').click();
+  await expect(page.locator('#gameover-title')).toHaveText('THE FIRE WENT OUT');
+  await page.locator('#gameover-retry').click();
   const restarted = await sample();
   expect(restarted!.phase).toBe('day');
   expect(restarted!.health).toBe(100);
