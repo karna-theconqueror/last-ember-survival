@@ -102,17 +102,22 @@ export class ResourceNode {
 
   collect(): void {
     this.active = false;
-    this.respawnTimer = CONFIG.resource.respawnInterval;
+    this.respawnTimer = this.kind === 'wood' ? CONFIG.resource.woodRespawn : CONFIG.resource.berryRespawn;
     this.group.visible = false;
   }
 
-  update(delta: number, elapsed: number, allowRespawn: boolean): void {
+  relocate(x: number, z: number): void {
+    this.group.position.set(x, 0, z);
+  }
+
+  update(delta: number, elapsed: number, allowRespawn: boolean, onRespawn?: (node: ResourceNode) => void): void {
     if (!this.active) {
       if (allowRespawn) {
         this.respawnTimer -= delta;
         if (this.respawnTimer <= 0) {
           this.active = true;
           this.group.visible = true;
+          onRespawn?.(this);
         }
       }
       return;

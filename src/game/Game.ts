@@ -3,7 +3,7 @@ import { InputController } from '../core/InputController';
 import { Loop } from '../core/Loop';
 import { createRenderer, resizeRenderer } from '../core/Renderer';
 import { Infected } from '../entities/Infected';
-import { Player } from '../entities/Player';
+import { Player, type CircleObstacle } from '../entities/Player';
 import { ResourceNode } from '../entities/Resource';
 import { AudioSystem } from '../systems/AudioSystem';
 import { Campfire } from '../systems/Campfire';
@@ -14,12 +14,13 @@ import { VfxSystem } from '../systems/VfxSystem';
 import { World } from '../systems/World';
 import { createSeededRandom } from '../utils/random';
 import { CONFIG, type InfectedKind } from './config';
-import type { GameDiagnostics, GamePhase } from './types';
+import type { DeathCause, GameDiagnostics, GamePhase } from './types';
 
 const MAX_INFECTED = CONFIG.infected.maxActive;
-const WOOD_COUNT = 12;
-const BERRY_COUNT = 8;
+const WOOD_COUNT = CONFIG.resource.maxWoodOnGround;
+const BERRY_COUNT = CONFIG.resource.maxBushes;
 const BEST_SCORE_KEY = 'last-ember-best-score';
+
 
 export class Game {
   private readonly renderer: THREE.WebGLRenderer;
@@ -36,6 +37,7 @@ export class Game {
   private readonly infected: Infected[] = [];
   private readonly resources: ResourceNode[] = [];
   private readonly aim = new THREE.Vector2(0, 1);
+  private readonly obstacles: CircleObstacle[] = [];
   private readonly tuning: DebugTuning = { cameraLag: 0.16, exposure: 1.08, maxDpr: 2 };
   private readonly debugTools: DebugTools;
   private readonly loop = new Loop(
@@ -62,6 +64,10 @@ export class Game {
   private dayStragglerTimer = 12;
   private dayStragglers = 0;
   private feedTimer = 0;
+  private deathCause: DeathCause = 'cold';
+  private restartConfirmTimer = 0;
+  private starvationTickTimer = 0;
+  private coldTickTimer = 0;
   private rng = createSeededRandom(1);
   private pausedForScreenshot = false;
   private reducedMotion = false;
@@ -79,6 +85,7 @@ export class Game {
     this.input = new InputController(canvas, stick, knob, attackButton, dashButton, eatButton);
 
     this.world = new World(this.scene, this.rng);
+    this.obstacles.push(...this.world.obstacles, { x: 0, z: 0, radius: CONFIG.fire.solidRadius });
     this.vfx = new VfxSystem(this.scene);
     this.scene.add(this.campfire.group);
     this.scene.add(this.player.group);
@@ -135,13 +142,15 @@ export class Game {
     this.frame += 1;
     resizeRenderer(this.renderer, this.camera, this.tuning.maxDpr);
     this.visualTime = elapsed;
+    this.input.tick(delta);
 
     const playable = this.isPlayablePhase();
     if (this.input.consume('pause')) {
       if (this.paused || playable) this.togglePause();
     }
+    this.restartConfirmTimer = Math.max(0, this.restartConfirmTimer - delta);
     if (this.input.consume('restart') && this.phase !== 'menu') {
-      this.resetRun(true);
+      this.requestRestart();
     }
 
     if (this.pausedForScreenshot) {
@@ -240,7 +249,7 @@ export class Game {
   private updatePlayer(delta: number): void {
     this.input.readMovement(this.moveVector);
     this.input.readAim(this.player.group.position, this.camera, this.moveVector, this.aim);
-    this.player.update(delta, this.visualTime, this.input, this.aim, this.world.obstacles);
+    this.player.update(delta, this.visualTime, this.input, this.aim, this.obstacles);
 
     if (this.input.consume('dash') && this.player.tryDash(this.moveVector)) {
       this.audio.dash();
@@ -258,10 +267,33 @@ export class Game {
     }
 
     this.player.hunger = Math.max(0, this.player.hunger - CONFIG.player.hungerDrain * delta);
+    this.starvationTickTimer = Math.max(0, this.starvationTickTimer - delta);
     if (this.player.hunger <= 0) {
       this.player.health = Math.max(0, this.player.health - CONFIG.player.starvationDamage * delta);
+      if (this.starvationTickTimer <= 0) {
+        this.starvationTickTimer = 0.65;
+        this.audio.starvation();
+        this.hud.flashDamage(0.3);
+        this.hud.pulseHunger();
+      }
+      if (this.player.health <= 0) {
+        this.triggerGameOver('starvation');
+        return;
+      }
     }
-    if (this.player.health <= 0) this.triggerGameOver();
+
+    this.coldTickTimer = Math.max(0, this.coldTickTimer - delta);
+    if (this.phase === 'night' && !this.campfire.burning) {
+      this.player.health = Math.max(0, this.player.health - CONFIG.fire.coldDamage * delta);
+      if (this.coldTickTimer <= 0) {
+        this.coldTickTimer = 0.8;
+        this.audio.cold();
+        this.hud.flashDamage(0.28);
+      }
+      if (this.player.health <= 0) {
+        this.triggerGameOver('cold');
+      }
+    }
   }
 
   private readonly moveVector = new THREE.Vector2();
@@ -328,20 +360,43 @@ export class Game {
     const allowRespawn = this.phase === 'day' || this.phase === 'dawn';
     const pos = this.player.group.position;
     for (const node of this.resources) {
-      node.update(delta, this.visualTime, allowRespawn);
+      node.update(delta, this.visualTime, allowRespawn, (respawned) => this.relocateResource(respawned));
       if (!node.active) continue;
       const dx = pos.x - node.group.position.x;
       const dz = pos.z - node.group.position.z;
       if (dx * dx + dz * dz > CONFIG.resource.pickupRadius ** 2) continue;
 
-      node.collect();
       const isWood = node.kind === 'wood';
+      if (isWood && this.player.wood >= CONFIG.resource.woodCarryLimit) {
+        this.hud.showToast(`Wood sack full (${CONFIG.resource.woodCarryLimit})`, '#e0b06a');
+        continue;
+      }
+      node.collect();
       if (isWood) this.player.wood += node.amount;
       else this.player.berries += node.amount;
       this.score += isWood ? 2 : 3;
       this.audio.pickup(isWood);
       this.vfx.burst(node.group.position.x, 0.5, node.group.position.z, isWood ? '#e0b06a' : '#e96b70', 7, 2.8);
       this.hud.flashStatus(isWood ? '#e0b06a' : '#e96b70');
+    }
+  }
+
+  private relocateResource(node: ResourceNode): void {
+    const pos = this.player.group.position;
+    for (let attempt = 0; attempt < 24; attempt += 1) {
+      const angle = this.rng() * Math.PI * 2;
+      const radius = 3.5 + this.rng() * (CONFIG.arenaRadius - 5);
+      const x = Math.cos(angle) * radius;
+      const z = Math.sin(angle) * radius;
+      if (Math.hypot(x - pos.x, z - pos.z) < CONFIG.resource.respawnMinPlayerDistance) continue;
+      if (this.obstacles.some((o) => Math.hypot(x - o.x, z - o.z) < o.radius + 1.2)) continue;
+      if (
+        this.resources.some(
+          (other) => other !== node && other.active && Math.hypot(x - other.group.position.x, z - other.group.position.z) < CONFIG.resource.respawnMinResourceDistance,
+        )
+      ) continue;
+      node.relocate(x, z);
+      return;
     }
   }
 
@@ -355,25 +410,55 @@ export class Game {
 
       const distToFire = Math.hypot(enemy.group.position.x, enemy.group.position.z);
       const burnedByFire = fireProtects && distToFire <= CONFIG.fire.burnRadius;
-      const inAttackRange = enemy.update(delta, this.visualTime, playerPos, this.world.obstacles, burnedByFire);
+      enemy.update(delta, this.visualTime, playerPos, this.obstacles, burnedByFire);
 
-      if (enemy.alive && burnedByFire && !this.reducedMotion) {
+      if (enemy.consumeWindupStarted()) {
+        this.vfx.ring(enemy.group.position.x, enemy.group.position.z, '#ff4d3d', 0.3, 1.5, CONFIG.infected.windupDuration);
+      }
+      if (enemy.alive && burnedByFire) {
         const killed = enemy.takeDamage(CONFIG.fire.burnDamage * delta, 0, 0, 0);
         if (killed) this.onEnemyKilled(enemy, '#ff9b45');
       }
+      // Dawn burns enemies away without awarding kills or score.
       if (enemy.alive && enemy.dawnBurning) {
-        const killed = enemy.takeDamage(65 * delta, 0, 0, 0);
-        if (killed) this.onEnemyKilled(enemy, '#ffe1a6');
+        enemy.takeDamage(65 * delta, 0, 0, 0);
       }
-      if (enemy.alive && inAttackRange && enemy.attackCooldown <= 0) {
-        enemy.attackCooldown = CONFIG.infected.attackCooldown;
+      if (enemy.alive && enemy.consumeAttackReady()) {
         if (this.player.takeDamage(enemy.damage)) {
           this.audio.hurt();
           this.hud.flashDamage(Math.min(1, 0.45 + enemy.damage / 30));
           this.cameraRig.shake(0.36);
           this.vfx.burst(playerPos.x, 1, playerPos.z, '#e25249', 8, 3);
-          if (this.player.health <= 0) this.triggerGameOver();
+          if (this.player.health <= 0) this.triggerGameOver('infected');
         }
+      }
+    }
+
+    this.separateInfected();
+  }
+
+  private separateInfected(): void {
+    const padding = CONFIG.infected.separationPadding;
+    const strength = CONFIG.infected.separationStrength;
+    for (let i = 0; i < this.infected.length; i += 1) {
+      const a = this.infected[i];
+      if (!a.alive) continue;
+      for (let j = i + 1; j < this.infected.length; j += 1) {
+        const b = this.infected[j];
+        if (!b.alive) continue;
+        const dx = b.group.position.x - a.group.position.x;
+        const dz = b.group.position.z - a.group.position.z;
+        const minDist = a.radius + b.radius + padding;
+        const d2 = dx * dx + dz * dz;
+        if (d2 >= minDist * minDist || d2 < 0.00001) continue;
+        const d = Math.sqrt(d2);
+        const push = Math.min(minDist - d, strength * 0.016) * 0.5;
+        const nx = (dx / d) * push;
+        const nz = (dz / d) * push;
+        a.group.position.x -= nx;
+        a.group.position.z -= nz;
+        b.group.position.x += nx;
+        b.group.position.z += nz;
       }
     }
   }
@@ -432,10 +517,20 @@ export class Game {
     return null;
   }
 
+  private enemyScaling(): { hp: number; speed: number; damage: number } {
+    const extra = Math.max(0, this.day - CONFIG.victoryNights);
+    return {
+      hp: 1 + extra * CONFIG.infected.endlessHpPerDay,
+      speed: 1 + Math.min(extra * CONFIG.infected.endlessSpeedPerDay, CONFIG.infected.endlessMaxSpeedBonus),
+      damage: 1 + extra * CONFIG.infected.endlessDamagePerDay,
+    };
+  }
+
   private spawnEnemy(kind: InfectedKind, x: number, z: number): void {
     const slot = this.infected.find((enemy) => !enemy.group.visible);
     if (!slot) return;
     const index = this.infected.indexOf(slot);
+    const scaling = this.enemyScaling();
     // Pool meshes are keyed by kind so each archetype keeps its silhouette.
     if (slot.kind !== kind) {
       this.scene.remove(slot.group);
@@ -443,9 +538,9 @@ export class Game {
       const replacement = new Infected(kind, index * 1.7);
       this.infected[index] = replacement;
       this.scene.add(replacement.group);
-      replacement.spawn(x, z);
+      replacement.spawn(x, z, scaling);
     } else {
-      slot.spawn(x, z);
+      slot.spawn(x, z, scaling);
     }
     this.vfx.ring(x, z, '#b83c3c', 0.3, 1.4, 0.35);
   }
@@ -518,6 +613,10 @@ export class Game {
     this.paused = false;
     this.nightFactor = 0;
     this.feedTimer = 0;
+    this.restartConfirmTimer = 0;
+    this.starvationTickTimer = 0;
+    this.coldTickTimer = 0;
+    this.deathCause = 'cold';
     this.player.reset();
     this.campfire.reset();
     this.vfx.clear();
@@ -577,14 +676,25 @@ export class Game {
     this.input.clearActions();
   }
 
-  private triggerGameOver(): void {
+  private requestRestart(): void {
+    if (this.restartConfirmTimer > 0) {
+      this.saveBestScore();
+      this.resetRun(true);
+      return;
+    }
+    this.restartConfirmTimer = CONFIG.player.restartConfirmWindow;
+    this.hud.showToast('Press R again to restart', '#e25249');
+  }
+
+  private triggerGameOver(cause: DeathCause = 'cold'): void {
     if (this.phase === 'game-over') return;
     this.phase = 'game-over';
+    this.deathCause = cause;
     this.paused = false;
     this.player.health = 0;
     this.saveBestScore();
     this.audio.gameOver();
-    this.hud.setOverlay('game-over', this.statSummary());
+    this.hud.setOverlay('game-over', this.statSummary(), cause);
   }
 
   private statSummary(): { days: number; kills: number; score: number; best: number } {
@@ -625,6 +735,7 @@ export class Game {
       day: this.day,
       phaseRemaining: this.phaseTimer,
       paused: this.paused,
+      deathCause: this.phase === 'game-over' ? this.deathCause : null,
       player: {
         position: {
           x: this.player.group.position.x,

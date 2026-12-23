@@ -22,8 +22,14 @@ export const CONFIG = {
     hitInvuln: 0.5,
     healthMax: 100,
     hungerMax: 100,
-    hungerDrain: 0.62,
-    starvationDamage: 2.2,
+    hungerDrain: 1.15,
+    starvationDamage: 3.5,
+    restartConfirmWindow: 2.5,
+  },
+
+  input: {
+    bufferSeconds: 0.15,
+    mouseAimIdleSeconds: 1.2,
   },
 
   attack: {
@@ -46,6 +52,8 @@ export const CONFIG = {
     burnRadius: 4.1,
     burnDamage: 18,
     minFuelForLight: 8,
+    solidRadius: 1.25,
+    coldDamage: 4.5,
   },
 
   resource: {
@@ -53,7 +61,11 @@ export const CONFIG = {
     berriesPerBush: 2,
     maxWoodOnGround: 12,
     maxBushes: 8,
-    respawnInterval: 3.4,
+    woodRespawn: 7.5,
+    berryRespawn: 9,
+    respawnMinPlayerDistance: 6,
+    respawnMinResourceDistance: 2.2,
+    woodCarryLimit: 8,
     pickupRadius: 1.15,
     eatHunger: 26,
     eatHealth: 10,
@@ -65,8 +77,15 @@ export const CONFIG = {
     brute: { hp: 165, speed: 1.75, damage: 19, radius: 0.85, score: 30 },
     attackRange: 1.55,
     attackCooldown: 0.95,
+    windupDuration: 0.45,
+    separationStrength: 4,
+    separationPadding: 0.1,
     maxActive: 18,
     burnSlow: 0.55,
+    endlessHpPerDay: 0.22,
+    endlessSpeedPerDay: 0.05,
+    endlessMaxSpeedBonus: 0.5,
+    endlessDamagePerDay: 0.15,
   },
 };
 

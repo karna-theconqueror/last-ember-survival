@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { CONFIG } from '../game/config';
 
 type PointerState = {
   active: boolean;
@@ -14,7 +15,7 @@ export class InputController {
   private readonly keys = new Set<string>();
   private readonly pointer = new THREE.Vector2();
   private readonly keyVector = new THREE.Vector2();
-  private readonly pressed = new Set<InputAction>();
+  private readonly pressed = new Map<InputAction, number>();
   private readonly pointerState: PointerState = {
     active: false,
     id: null,
@@ -45,15 +46,15 @@ export class InputController {
     this.keys.add(event.code);
     if (event.repeat) return;
     if (event.code === 'Space') {
-      this.pressed.add('dash');
+      this.press('dash', CONFIG.input.bufferSeconds);
     } else if (event.code === 'KeyJ' || event.code === 'KeyF') {
-      this.pressed.add('attack');
+      this.press('attack', CONFIG.input.bufferSeconds);
     } else if (event.code === 'KeyQ') {
-      this.pressed.add('eat');
+      this.press('eat');
     } else if (event.code === 'Escape' || event.code === 'KeyP') {
-      this.pressed.add('pause');
+      this.press('pause');
     } else if (event.code === 'KeyR') {
-      this.pressed.add('restart');
+      this.press('restart');
     }
   };
 
@@ -83,7 +84,7 @@ export class InputController {
   private readonly onCanvasPointerDown = (event: PointerEvent) => {
     if (event.pointerType === 'mouse' && event.button === 0) {
       this.onCanvasPointerMove(event);
-      this.pressed.add('attack');
+      this.press('attack', CONFIG.input.bufferSeconds);
     }
   };
 
@@ -123,7 +124,7 @@ export class InputController {
   private bindActionButton(button: HTMLElement, action: InputAction): void {
     const down = (event: PointerEvent) => {
       event.preventDefault();
-      this.pressed.add(action);
+      this.press(action, action === 'attack' || action === 'dash' ? CONFIG.input.bufferSeconds : 0);
     };
     button.addEventListener('pointerdown', down);
     this.cleanups.push(() => button.removeEventListener('pointerdown', down));
@@ -187,8 +188,20 @@ export class InputController {
     return target;
   }
 
+  press(action: InputAction, bufferSeconds = 0): void {
+    this.pressed.set(action, Math.max(this.pressed.get(action) ?? 0, bufferSeconds));
+  }
+
+  tick(delta: number): void {
+    for (const [action, remaining] of this.pressed) {
+      const next = remaining - delta;
+      if (next <= 0) this.pressed.delete(action);
+      else this.pressed.set(action, next);
+    }
+  }
+
   consume(action: InputAction): boolean {
-    if (!this.pressed.has(action)) return false;
+    if ((this.pressed.get(action) ?? 0) <= 0) return false;
     this.pressed.delete(action);
     return true;
   }

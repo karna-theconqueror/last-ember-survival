@@ -80,18 +80,21 @@ export class Infected {
   readonly group = new THREE.Group();
   readonly kind: InfectedKind;
   readonly radius: number;
-  readonly maxHp: number;
-  readonly speed: number;
-  readonly damage: number;
   readonly score: number;
 
   hp: number;
+  maxHp: number;
+  speed: number;
+  damage: number;
   alive = true;
   dying = false;
   deathTimer = 0;
   hitFlash = 0;
   burnTime = 0;
   attackCooldown = 0;
+  windupTimer = 0;
+  attackReady = false;
+  windupStarted = false;
   dawnBurning = false;
 
   private readonly lower: THREE.Mesh;
@@ -153,14 +156,21 @@ export class Infected {
     this.group.visible = false;
   }
 
-  spawn(x: number, z: number): void {
+  spawn(x: number, z: number, scaling: { hp: number; speed: number; damage: number } = { hp: 1, speed: 1, damage: 1 }): void {
+    const spec = ARCHETYPES[this.kind];
+    this.maxHp = spec.hp * scaling.hp;
     this.hp = this.maxHp;
+    this.speed = spec.speed * scaling.speed;
+    this.damage = spec.damage * scaling.damage;
     this.alive = true;
     this.dying = false;
     this.deathTimer = 0;
     this.hitFlash = 0;
     this.burnTime = 0;
     this.attackCooldown = 0;
+    this.windupTimer = 0;
+    this.attackReady = false;
+    this.windupStarted = false;
     this.dawnBurning = false;
     this.knockback.set(0, 0, 0);
     this.group.position.set(x, 0, z);
@@ -170,6 +180,18 @@ export class Infected {
     this.clothMaterial.emissive.set('#000000');
     this.skinMaterial.emissive.set('#000000');
     this.eyeMaterial.color.set(ARCHETYPES[this.kind].eye);
+  }
+
+  consumeWindupStarted(): boolean {
+    if (!this.windupStarted) return false;
+    this.windupStarted = false;
+    return true;
+  }
+
+  consumeAttackReady(): boolean {
+    if (!this.attackReady) return false;
+    this.attackReady = false;
+    return true;
   }
 
   takeDamage(amount: number, pushX: number, pushZ: number, pushStrength: number): boolean {
@@ -209,7 +231,9 @@ export class Infected {
     if (!this.alive) return false;
 
     this.hitFlash = Math.max(0, this.hitFlash - delta);
-    this.attackCooldown = Math.max(0, this.attackCooldown - delta);
+    if (this.windupTimer <= 0) {
+      this.attackCooldown = Math.max(0, this.attackCooldown - delta);
+    }
 
     if (burnedByFire) {
       this.burnTime += delta;
@@ -222,7 +246,19 @@ export class Infected {
     const distance = Math.hypot(dx, dz) || 1;
     const stopDistance = CONFIG.infected.attackRange + CONFIG.player.radius + this.radius * 0.4;
     const withinAttackRange = distance <= stopDistance;
-    if (!withinAttackRange) {
+
+    if (this.windupTimer > 0) {
+      this.windupTimer = Math.max(0, this.windupTimer - delta);
+      if (this.windupTimer === 0) {
+        this.attackCooldown = CONFIG.infected.attackCooldown;
+        this.attackReady = true;
+      }
+    } else if (withinAttackRange && this.attackCooldown <= 0) {
+      this.windupTimer = CONFIG.infected.windupDuration;
+      this.windupStarted = true;
+    }
+
+    if (!withinAttackRange && this.windupTimer <= 0) {
       const slow = burnedByFire ? CONFIG.infected.burnSlow : 1;
       pos.x += ((dx / distance) * this.speed * slow + this.knockback.x) * delta;
       pos.z += ((dz / distance) * this.speed * slow + this.knockback.z) * delta;
@@ -252,6 +288,15 @@ export class Infected {
     this.upper.rotation.x = this.kind === 'runner' ? 0.32 : this.kind === 'brute' ? 0.16 : 0.22;
     this.lower.rotation.x = Math.sin(gait) * 0.28;
     pos.y = Math.abs(Math.sin(gait)) * 0.05;
+
+    if (this.windupTimer > 0) {
+      const progress = 1 - this.windupTimer / CONFIG.infected.windupDuration;
+      this.upper.rotation.x = -0.5 - progress * 0.4;
+      this.upper.rotation.z = 0;
+      this.eyeMaterial.color.set('#ffe89e');
+    } else {
+      this.eyeMaterial.color.set(ARCHETYPES[this.kind].eye);
+    }
 
     const burning = this.burnTime > 0.05 || this.dawnBurning;
     const flash = this.hitFlash > 0;

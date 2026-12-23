@@ -1,5 +1,7 @@
 export type GamePhase = 'menu' | 'day' | 'night' | 'dawn' | 'game-over' | 'victory';
 
+export type DeathCause = 'infected' | 'starvation' | 'cold';
+
 export type GameDiagnostics = {
   frame: number;
   elapsed: number;
@@ -10,6 +12,7 @@ export type GameDiagnostics = {
   day: number;
   phaseRemaining: number;
   paused: boolean;
+  deathCause: DeathCause | null;
   player: {
     position: { x: number; y: number; z: number };
     speed: number;

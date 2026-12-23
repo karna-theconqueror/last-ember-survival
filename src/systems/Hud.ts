@@ -1,4 +1,5 @@
 import { CONFIG } from '../game/config';
+import type { DeathCause } from '../game/types';
 import type { GamePhase } from '../game/types';
 
 export type HudState = {
@@ -90,7 +91,7 @@ export class Hud {
     this.setBar('stamina', state.stamina, CONFIG.player.staminaMax);
     this.setBar('fire', state.fuel, CONFIG.fire.fuelMax);
 
-    this.el['wood-value'].textContent = String(state.wood);
+    this.el['wood-value'].textContent = `${state.wood}/${CONFIG.resource.woodCarryLimit}`;
     this.el['berries-value'].textContent = String(state.berries);
 
     const toast = this.pickToast(state);
@@ -121,12 +122,30 @@ export class Hud {
     );
   }
 
+  showToast(message: string, color = '#f5b24c'): void {
+    this.lastToast = message;
+    this.el['status-line'].textContent = message;
+    this.el['status-line'].style.borderLeftColor = color;
+    this.flashStatus(color);
+  }
+
+  pulseHunger(): void {
+    this.el['hunger-fill'].animate(
+      [{ filter: 'brightness(1)' }, { filter: 'brightness(2.2) saturate(1.8)' }, { filter: 'brightness(1)' }],
+      { duration: 450, easing: 'ease-out' },
+    );
+  }
+
   setMuted(muted: boolean): void {
     this.el['mute-button'].textContent = muted ? '×' : '♪';
     this.el['mute-button'].setAttribute('aria-label', muted ? 'Unmute sound' : 'Mute sound');
   }
 
-  setOverlay(kind: OverlayKind, stats?: { days: number; kills: number; score: number; best: number }): void {
+  setOverlay(
+    kind: OverlayKind,
+    stats?: { days: number; kills: number; score: number; best: number },
+    cause: DeathCause = 'cold',
+  ): void {
     const shown = kind !== 'none';
     this.overlay.classList.toggle('hidden', !shown);
     // Hidden or inactive controls must never be reachable by keyboard focus.
@@ -161,8 +180,14 @@ export class Hud {
       subtitle.textContent = 'The woods wait. Resume when you are ready.';
       primary.textContent = 'RESUME';
     } else if (kind === 'game-over' && stats) {
-      title.textContent = 'THE FIRE WENT OUT';
-      subtitle.textContent = 'The infected took the clearing. Get back out there and last longer.';
+      const causes: Record<DeathCause, [string, string]> = {
+        cold: ['THE FIRE WENT OUT', 'The night took your warmth. Gather wood and keep the ember alive.'],
+        infected: ['OVERRUN', 'The infected broke through your defences. Hold the fire and fight back.'],
+        starvation: ['STARVED IN THE WOODS', 'Your hunger ran out. Gather berries and eat before it is too late.'],
+      };
+      const [deathTitle, deathSubtitle] = causes[cause];
+      title.textContent = deathTitle;
+      subtitle.textContent = deathSubtitle;
       primary.textContent = 'TRY AGAIN';
       this.showStats(statsEl, stats);
     } else if (kind === 'victory' && stats) {

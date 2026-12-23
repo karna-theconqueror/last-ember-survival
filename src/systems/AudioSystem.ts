@@ -92,6 +92,16 @@ export class AudioSystem {
     this.playNoise(0.16, 350, 0.12, 'lowpass');
   }
 
+  starvation(): void {
+    this.playTone('sine', 130, 82, 0.34, 0.08);
+    this.playNoise(0.18, 260, 0.05, 'lowpass');
+  }
+
+  cold(): void {
+    this.playTone('triangle', 95, 60, 0.42, 0.07);
+    this.playNoise(0.28, 520, 0.045, 'bandpass');
+  }
+
   dash(): void {
     this.playNoise(0.16, 1600, 0.07, 'highpass');
   }
