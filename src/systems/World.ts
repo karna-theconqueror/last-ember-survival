@@ -19,12 +19,18 @@ export class World {
 
   private readonly hemi: THREE.HemisphereLight;
   private readonly sun: THREE.DirectionalLight;
-  private readonly stars: THREE.Points;
-  private readonly starMaterial: THREE.PointsMaterial;
-  private readonly moon: THREE.Mesh;
-  private readonly moonMaterial: THREE.MeshBasicMaterial;
   private readonly fog: THREE.Fog;
+  private readonly innerTrees: Array<{
+    x: number;
+    z: number;
+    scale: number;
+    trunkMat: THREE.MeshStandardMaterial;
+    canopyMat: THREE.MeshStandardMaterial;
+    opacity: number;
+  }> = [];
   private readonly disposables: Array<THREE.BufferGeometry | THREE.Material | THREE.Texture> = [];
+  private readonly treePoint = new THREE.Vector3();
+  private readonly targetPoint = new THREE.Vector3();
 
   constructor(private readonly scene: THREE.Scene, rng: () => number) {
     this.fog = new THREE.Fog(DAY_FOG.clone(), 26, 68);
@@ -52,39 +58,6 @@ export class World {
     this.createInnerProps(rng);
     this.createPerimeter(rng);
 
-    // Starfield and moon
-    const starCount = 190;
-    const starPositions = new Float32Array(starCount * 3);
-    for (let i = 0; i < starCount; i += 1) {
-      const angle = rng() * Math.PI * 2;
-      const radius = 30 + rng() * 22;
-      starPositions[i * 3] = Math.cos(angle) * radius;
-      starPositions[i * 3 + 1] = 22 + rng() * 24;
-      starPositions[i * 3 + 2] = Math.sin(angle) * radius;
-    }
-    const starGeo = new THREE.BufferGeometry();
-    starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
-    this.starMaterial = new THREE.PointsMaterial({
-      color: '#e9f1ff',
-      size: 0.32,
-      transparent: true,
-      opacity: 0,
-      depthWrite: false,
-    });
-    this.stars = new THREE.Points(starGeo, this.starMaterial);
-    scene.add(this.stars);
-
-    this.moonMaterial = new THREE.MeshBasicMaterial({
-      color: '#dce8ff',
-      transparent: true,
-      opacity: 0,
-      fog: false,
-    });
-    this.moon = new THREE.Mesh(new THREE.SphereGeometry(2.2, 16, 12), this.moonMaterial);
-    this.moon.position.set(-24, 27, -30);
-    scene.add(this.moon);
-
-    this.disposables.push(starGeo, this.starMaterial, this.moon.geometry, this.moonMaterial);
     scene.add(this.group);
   }
 
@@ -100,8 +73,32 @@ export class World {
     this.hemi.color.copy(DAY_HEMI_SKY).lerp(NIGHT_HEMI_SKY, t);
     this.hemi.groundColor.copy(DAY_HEMI_GROUND).lerp(NIGHT_HEMI_GROUND, t);
     this.hemi.intensity = 1.5 - t * 0.72;
-    this.starMaterial.opacity = Math.max(0, (t - 0.35) / 0.65) * 0.85;
-    this.moonMaterial.opacity = Math.max(0, (t - 0.3) / 0.7) * 0.95;
+  }
+
+  /** Fade inner trees that occlude the player or infected from the camera. */
+  updateOcclusion(camera: THREE.Camera, targets: THREE.Vector3[], delta: number): void {
+    for (const tree of this.innerTrees) {
+      this.treePoint.set(tree.x, 2.8 * tree.scale, tree.z);
+      const treeNdc = this.treePoint.clone().project(camera);
+      const treeDist = this.treePoint.distanceTo(camera.position);
+      let occludes = false;
+      for (const target of targets) {
+        this.targetPoint.copy(target).setY(1.1).project(camera);
+        if (target.distanceTo(camera.position) <= treeDist) continue;
+        if (Math.hypot(treeNdc.x - this.targetPoint.x, treeNdc.y - this.targetPoint.y) < 0.16) {
+          occludes = true;
+          break;
+        }
+      }
+      const goal = occludes ? 0.22 : 1;
+      tree.opacity += (goal - tree.opacity) * (1 - Math.exp(-9 * delta));
+      const opacity = tree.opacity;
+      for (const material of [tree.trunkMat, tree.canopyMat]) {
+        material.opacity = opacity;
+        material.transparent = opacity < 0.99;
+        material.depthWrite = opacity > 0.9;
+      }
+    }
   }
 
   private createGround(rng: () => number): void {
@@ -266,19 +263,22 @@ export class World {
       const tree = new THREE.Group();
       tree.position.set(x, 0, z);
       tree.scale.setScalar(scale);
+      const treeTrunkMat = trunkMat.clone();
+      const treeCanopyMat = canopyMat.clone();
+      this.disposables.push(treeTrunkMat, treeCanopyMat);
 
-      const trunk = new THREE.Mesh(trunkGeo, trunkMat);
+      const trunk = new THREE.Mesh(trunkGeo, treeTrunkMat);
       trunk.position.y = 1.3;
       trunk.castShadow = true;
       trunk.receiveShadow = true;
       tree.add(trunk);
 
-      const canopy = new THREE.Mesh(canopyGeo, canopyMat);
+      const canopy = new THREE.Mesh(canopyGeo, treeCanopyMat);
       canopy.position.y = 3.7;
       canopy.castShadow = true;
       tree.add(canopy);
 
-      const canopy2 = new THREE.Mesh(canopyGeo, canopyMat);
+      const canopy2 = new THREE.Mesh(canopyGeo, treeCanopyMat);
       canopy2.position.y = 5.1;
       canopy2.scale.setScalar(0.7);
       canopy2.castShadow = true;
@@ -286,6 +286,7 @@ export class World {
 
       this.group.add(tree);
       this.obstacles.push({ x, z, radius: 0.62 * scale });
+      this.innerTrees.push({ x, z, scale, trunkMat: treeTrunkMat, canopyMat: treeCanopyMat, opacity: 1 });
     }
 
     // Boulders
@@ -352,6 +353,6 @@ export class World {
 
   dispose(): void {
     for (const item of this.disposables) item.dispose();
-    this.scene.remove(this.group, this.hemi, this.sun, this.stars, this.moon);
+    this.scene.remove(this.group, this.hemi, this.sun);
   }
 }

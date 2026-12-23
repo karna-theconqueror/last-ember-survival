@@ -1,3 +1,5 @@
+const AUDIO_SETTINGS_KEY = 'last-ember-audio';
+
 export class AudioSystem {
   private context: AudioContext | null = null;
   private master: GainNode | null = null;
@@ -5,56 +7,83 @@ export class AudioSystem {
   private windSource: AudioBufferSourceNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private muted = false;
+  private volume = 0.7;
+  private quiet = false;
   private crackleTimer = 0;
   private unlocked = false;
+  private readonly cleanups: Array<() => void> = [];
 
   constructor() {
+    this.loadSettings();
     const unlock = () => {
       void this.unlock();
     };
-    window.addEventListener('pointerdown', unlock, { once: true });
-    window.addEventListener('keydown', unlock, { once: true });
+    for (const event of ['pointerdown', 'pointerup', 'touchend', 'keydown'] as const) {
+      window.addEventListener(event, unlock);
+      this.cleanups.push(() => window.removeEventListener(event, unlock));
+    }
   }
 
   get isMuted(): boolean {
     return this.muted;
   }
 
+  get currentVolume(): number {
+    return this.volume;
+  }
+
   toggleMute(): boolean {
     this.muted = !this.muted;
-    if (this.master && this.context) {
-      this.master.gain.setTargetAtTime(this.muted ? 0 : 0.7, this.context.currentTime, 0.03);
-    }
+    this.applyMasterGain();
+    this.saveSettings();
     return this.muted;
   }
 
+  setVolume(volume: number): void {
+    this.volume = Math.min(1, Math.max(0, volume));
+    if (this.volume > 0 && this.muted) this.muted = false;
+    this.applyMasterGain();
+    this.saveSettings();
+  }
+
+  setQuiet(quiet: boolean): void {
+    this.quiet = quiet;
+    if (!this.context || !this.windGain) return;
+    this.windGain.gain.setTargetAtTime(quiet ? 0 : 0.02, this.context.currentTime, 0.25);
+  }
+
   async unlock(): Promise<void> {
-    if (this.unlocked) {
-      if (this.context?.state === 'suspended') await this.context.resume();
-      return;
-    }
     const AudioContextClass =
       window.AudioContext ||
       (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!AudioContextClass) return;
     try {
-      this.context = new AudioContextClass();
-      await this.context.resume();
-      this.master = this.context.createGain();
-      this.master.gain.value = this.muted ? 0 : 0.7;
-      this.master.connect(this.context.destination);
-      this.noiseBuffer = this.createNoiseBuffer(this.context);
-      this.startWind();
+      if (!this.context) {
+        this.context = new AudioContextClass();
+      }
+      if (this.context.state !== 'running') {
+        await this.context.resume();
+      }
+      if (this.context.state !== 'running') return;
+      if (!this.master) {
+        this.master = this.context.createGain();
+        this.master.connect(this.context.destination);
+        this.noiseBuffer = this.createNoiseBuffer(this.context);
+        this.startWind();
+      }
+      this.applyMasterGain();
       this.unlocked = true;
     } catch {
-      this.context = null;
+      // Retry on the next user gesture.
+      this.unlocked = false;
     }
   }
 
   update(delta: number, nightFactor: number, fireBurning: boolean): void {
-    if (!this.context || !this.windGain) return;
-    this.windGain.gain.setTargetAtTime(0.018 + nightFactor * 0.032, this.context.currentTime, 0.4);
-    if (fireBurning) {
+    if (!this.context || !this.windGain || !this.unlocked) return;
+    const wind = this.quiet ? 0.001 : 0.018 + nightFactor * 0.032;
+    this.windGain.gain.setTargetAtTime(wind, this.context.currentTime, 0.4);
+    if (fireBurning && !this.quiet) {
       this.crackleTimer -= delta;
       if (this.crackleTimer <= 0) {
         this.crackleTimer = 0.16 + Math.random() * 0.45;
@@ -121,6 +150,8 @@ export class AudioSystem {
   }
 
   dispose(): void {
+    for (const cleanup of this.cleanups) cleanup();
+    this.cleanups.length = 0;
     try {
       this.windSource?.stop();
     } catch {
@@ -131,6 +162,33 @@ export class AudioSystem {
     this.master = null;
     this.windGain = null;
     this.windSource = null;
+  }
+
+  private applyMasterGain(): void {
+    if (!this.master || !this.context) return;
+    this.master.gain.setTargetAtTime(this.muted ? 0 : this.volume, this.context.currentTime, 0.03);
+  }
+
+  private loadSettings(): void {
+    try {
+      const raw = localStorage.getItem(AUDIO_SETTINGS_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as { muted?: boolean; volume?: number };
+      this.muted = Boolean(parsed.muted);
+      if (typeof parsed.volume === 'number' && Number.isFinite(parsed.volume)) {
+        this.volume = Math.min(1, Math.max(0, parsed.volume));
+      }
+    } catch {
+      // Ignore malformed or unavailable settings.
+    }
+  }
+
+  private saveSettings(): void {
+    try {
+      localStorage.setItem(AUDIO_SETTINGS_KEY, JSON.stringify({ muted: this.muted, volume: this.volume }));
+    } catch {
+      // Storage may be unavailable in private browsing.
+    }
   }
 
   private createNoiseBuffer(context: AudioContext): AudioBuffer {
@@ -150,7 +208,7 @@ export class AudioSystem {
     filter.type = 'lowpass';
     filter.frequency.value = 360;
     const gain = this.context.createGain();
-    gain.gain.value = 0.018;
+    gain.gain.value = 0.001;
     source.connect(filter).connect(gain).connect(this.master);
     source.start();
     this.windSource = source;

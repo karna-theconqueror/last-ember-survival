@@ -33,6 +33,7 @@ export class Hud {
     onPrimary: () => void;
     onSecondary: () => void;
     onMute: () => void;
+    onVolume: (volume: number) => void;
     onPause: () => void;
   }) {
     const ids = [
@@ -42,7 +43,7 @@ export class Hud {
       'fire-num', 'wood-value', 'berries-value', 'status-line', 'damage-vignette',
       'night-vignette', 'overlay', 'overlay-title', 'overlay-subtitle',
       'overlay-stats', 'overlay-controls', 'primary-button', 'secondary-button',
-      'mute-button', 'pause-button', 'restart-button',
+      'mute-button', 'pause-button', 'restart-button', 'volume-slider',
     ];
     for (const id of ids) {
       const node = document.getElementById(id);
@@ -57,6 +58,11 @@ export class Hud {
     this.el['secondary-button'].addEventListener('click', callbacks.onSecondary);
     this.el['mute-button'].addEventListener('click', callbacks.onMute);
     this.el['pause-button'].addEventListener('click', callbacks.onPause);
+    this.el['volume-slider'].addEventListener('input', (event) => {
+      const value = Number((event.target as HTMLInputElement).value) / 100;
+      callbacks.onVolume(value);
+      this.setMuted(value === 0);
+    });
   }
 
   update(state: HudState): void {
@@ -139,6 +145,11 @@ export class Hud {
   setMuted(muted: boolean): void {
     this.el['mute-button'].textContent = muted ? '×' : '♪';
     this.el['mute-button'].setAttribute('aria-label', muted ? 'Unmute sound' : 'Mute sound');
+    if (muted) (this.el['volume-slider'] as HTMLInputElement).value = '0';
+  }
+
+  setVolume(volume: number): void {
+    (this.el['volume-slider'] as HTMLInputElement).value = String(Math.round(volume * 100));
   }
 
   setOverlay(
@@ -155,6 +166,8 @@ export class Hud {
       button.disabled = id.startsWith('primary') || id.startsWith('secondary') ? !shown : shown;
       button.tabIndex = button.disabled ? -1 : 0;
     }
+    (this.el['volume-slider'] as HTMLInputElement).disabled = shown;
+    (this.el['volume-slider'] as HTMLInputElement).tabIndex = shown ? -1 : 0;
     const touch = document.getElementById('touch-controls');
     if (touch) {
       touch.inert = shown;

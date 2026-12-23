@@ -14,6 +14,7 @@ type Spark = {
   velocity: THREE.Vector3;
   life: number;
   maxLife: number;
+  color: THREE.Color;
 };
 
 export class VfxSystem {
@@ -24,7 +25,7 @@ export class VfxSystem {
   private readonly dummy = new THREE.Object3D();
   private readonly ringGeo = new THREE.RingGeometry(0.75, 1, 28);
   private readonly sparkGeo = new THREE.BoxGeometry(0.08, 0.08, 0.08);
-  private readonly sparkMat = new THREE.MeshBasicMaterial({ color: '#ffd07a' });
+  private readonly sparkMat = new THREE.MeshBasicMaterial({ color: '#ffffff' });
 
   constructor(scene: THREE.Scene) {
     for (let i = 0; i < 10; i += 1) {
@@ -51,11 +52,13 @@ export class VfxSystem {
         velocity: new THREE.Vector3(),
         life: 0,
         maxLife: 0.4,
+        color: new THREE.Color('#ffffff'),
       });
       this.dummy.position.set(0, -20, 0);
       this.dummy.scale.setScalar(0.001);
       this.dummy.updateMatrix();
       this.sparkMesh.setMatrixAt(i, this.dummy.matrix);
+      this.sparkMesh.setColorAt(i, new THREE.Color('#ffffff'));
     }
     this.sparkMesh.instanceMatrix.needsUpdate = true;
     this.group.add(this.sparkMesh);
@@ -75,9 +78,10 @@ export class VfxSystem {
   }
 
   burst(x: number, y: number, z: number, color: string, count = 8, power = 3.5): void {
-    this.sparkMat.color.set(color);
+    const tint = new THREE.Color(color);
     let spawned = 0;
-    for (const spark of this.sparks) {
+    for (let i = 0; i < this.sparks.length; i += 1) {
+      const spark = this.sparks[i];
       if (spark.life > 0) continue;
       const angle = Math.random() * Math.PI * 2;
       const speed = power * (0.45 + Math.random() * 0.75);
@@ -85,9 +89,12 @@ export class VfxSystem {
       spark.velocity.set(Math.cos(angle) * speed, 1.2 + Math.random() * 2.8, Math.sin(angle) * speed);
       spark.maxLife = 0.28 + Math.random() * 0.28;
       spark.life = spark.maxLife;
+      spark.color.copy(tint);
+      this.sparkMesh.setColorAt(i, tint);
       spawned += 1;
       if (spawned >= count) break;
     }
+    if (this.sparkMesh.instanceColor) this.sparkMesh.instanceColor.needsUpdate = true;
   }
 
   clear(): void {

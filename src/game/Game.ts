@@ -104,7 +104,11 @@ export class Game {
     this.hud = new Hud({
       onPrimary: () => this.handlePrimaryButton(),
       onSecondary: () => this.continueEndless(),
-      onMute: () => this.hud.setMuted(this.audio.toggleMute()),
+      onMute: () => {
+        this.hud.setMuted(this.audio.toggleMute());
+        if (!this.audio.isMuted) this.hud.setVolume(this.audio.currentVolume);
+      },
+      onVolume: (volume) => this.audio.setVolume(volume),
       onPause: () => this.togglePause(),
     });
 
@@ -119,6 +123,9 @@ export class Game {
     this.resetRun(false);
     this.phase = 'menu';
     this.hud.setOverlay('menu');
+    this.hud.setVolume(this.audio.currentVolume);
+    this.hud.setMuted(this.audio.isMuted);
+    this.audio.setQuiet(true);
     this.cameraRig.snapTo(this.player.group.position);
     resizeRenderer(this.renderer, this.camera, this.tuning.maxDpr);
     this.installTestHooks();
@@ -195,6 +202,9 @@ export class Game {
     this.updateLighting(delta);
     this.vfx.update(delta);
     this.cameraRig.update(delta, this.player.group.position, this.tuning.cameraLag, this.reducedMotion);
+    const occluderTargets = [this.player.group.position];
+    for (const enemy of this.infected) if (enemy.alive) occluderTargets.push(enemy.group.position);
+    this.world.updateOcclusion(this.camera, occluderTargets, delta);
     this.audio.update(delta, this.nightFactor, this.campfire.burning);
     this.hud.update(this.buildHudState());
     this.publishDiagnostics();
@@ -220,6 +230,7 @@ export class Game {
         this.score += 250;
         this.saveBestScore();
         this.hud.update(this.buildHudState());
+        this.audio.setQuiet(true);
         this.audio.phaseChange(false);
         this.hud.setOverlay('victory', this.statSummary());
       } else {
@@ -323,6 +334,7 @@ export class Game {
     this.vfx.ring(arcX, arcZ, '#ffe1a6', 0.5, 2.3, 0.22);
 
     let hits = 0;
+    let killedThisSwing = 0;
     for (const enemy of this.infected) {
       if (!enemy.alive) continue;
       const dx = enemy.group.position.x - pos.x;
@@ -341,12 +353,13 @@ export class Game {
       );
       this.vfx.burst(enemy.group.position.x, 0.9, enemy.group.position.z, killed ? '#ffb347' : '#fff0d0', killed ? 12 : 6, 4);
       if (killed) {
+        killedThisSwing += 1;
         this.kills += 1;
         this.score += enemy.score;
       }
     }
     if (hits > 0) {
-      this.audio.hit(hits > 1 || this.infected.some((e) => e.dying));
+      this.audio.hit(killedThisSwing > 0);
       this.cameraRig.shake(hits > 1 ? 0.28 : 0.16);
       this.hud.flashStatus('#ffe1a6');
     }
@@ -651,6 +664,7 @@ export class Game {
     this.world.setNightFactor(0);
     this.cameraRig.snapTo(this.player.group.position);
     this.input.clearActions();
+    this.audio.setQuiet(!beginPlay);
     this.startDay();
     if (beginPlay) {
       this.phase = 'day';
@@ -681,6 +695,7 @@ export class Game {
   }
 
   private continueEndless(): void {
+    this.audio.setQuiet(false);
     this.endless = true;
     this.day += 1;
     this.startDay();
@@ -690,6 +705,7 @@ export class Game {
   private togglePause(): void {
     this.paused = !this.paused;
     this.hud.setOverlay(this.paused ? 'paused' : 'none');
+    this.audio.setQuiet(this.paused);
     this.input.clearActions();
   }
 
@@ -710,6 +726,7 @@ export class Game {
     this.paused = false;
     this.player.health = 0;
     this.saveBestScore();
+    this.audio.setQuiet(true);
     this.audio.gameOver();
     this.hud.setOverlay('game-over', this.statSummary(), cause);
   }
