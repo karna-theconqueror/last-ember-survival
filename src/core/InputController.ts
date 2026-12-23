@@ -29,6 +29,7 @@ export class InputController {
   private lastMouseMove = 0;
   private touchSprint = false;
   private attackHeld = false;
+  private attackSuppress = false;
   private readonly attackKeys = new Set<string>();
   private readonly raycaster = new THREE.Raycaster();
   private readonly groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
@@ -47,8 +48,8 @@ export class InputController {
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.code)) {
       event.preventDefault();
     }
-    this.keys.add(event.code);
     if (event.repeat) return;
+    this.keys.add(event.code);
     if (event.code === 'Space') {
       this.press('dash', CONFIG.input.bufferSeconds);
     } else if (event.code === 'KeyJ' || event.code === 'KeyF') {
@@ -66,7 +67,10 @@ export class InputController {
   private readonly onKeyUp = (event: KeyboardEvent) => {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     this.keys.delete(event.code);
-    if (event.code === 'KeyJ' || event.code === 'KeyF') this.attackKeys.delete(event.code);
+    if (event.code === 'KeyJ' || event.code === 'KeyF') {
+      this.attackKeys.delete(event.code);
+      this.clearAttackSuppressIfReleased();
+    }
   };
 
   private readonly onBlur = () => {
@@ -77,6 +81,7 @@ export class InputController {
     this.touchSprint = false;
     this.attackHeld = false;
     this.attackKeys.clear();
+    this.attackSuppress = false;
     this.updateKnob();
   };
 
@@ -101,6 +106,7 @@ export class InputController {
 
   private readonly onCanvasPointerUp = () => {
     this.attackHeld = false;
+    this.clearAttackSuppressIfReleased();
   };
 
   private readonly onContextMenu = (event: MouseEvent) => event.preventDefault();
@@ -143,7 +149,10 @@ export class InputController {
       this.press(action, action === 'attack' || action === 'dash' ? CONFIG.input.bufferSeconds : 0);
     };
     const up = () => {
-      if (action === 'attack') this.attackHeld = false;
+      if (action === 'attack') {
+        this.attackHeld = false;
+        this.clearAttackSuppressIfReleased();
+      }
     };
     button.addEventListener('pointerdown', down);
     button.addEventListener('pointerup', up);
@@ -220,11 +229,26 @@ export class InputController {
   }
 
   isAttackHeld(): boolean {
-    return this.attackHeld || this.attackKeys.size > 0;
+    return !this.attackSuppress && (this.attackHeld || this.attackKeys.size > 0);
+  }
+
+  /** Ignore a held attack until the player releases it and presses again. */
+  suppressAttackUntilRelease(): void {
+    this.attackSuppress = this.attackHeld || this.attackKeys.size > 0;
+  }
+
+  private clearAttackSuppressIfReleased(): void {
+    if (!this.attackHeld && this.attackKeys.size === 0) this.attackSuppress = false;
   }
 
   clearAction(action: InputAction): void {
     this.pressed.delete(action);
+  }
+
+  /** Clear all held keys/buttons and buffered actions (used on restart). */
+  resetHeld(): void {
+    this.onBlur();
+    this.pressed.clear();
   }
 
   /** Mouse ground aim until the mouse goes idle, then movement keys take over. */

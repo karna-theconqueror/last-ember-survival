@@ -421,9 +421,18 @@ export class Game {
     this.cameraRig.snapTo(this.player.group.position);
   }
 
+  /** Cancel an in-progress bow draw so no arrow fires on resume. */
+  private cancelBowDraw(): void {
+    this.wasBowDrawing = false;
+    this.player.bowDraw = 0;
+    this.input.clearAction('attack');
+    this.input.suppressAttackUntilRelease();
+  }
+
   private openPause(): void {
     if (this.paused || this.screens.activeScreen !== 'none') return;
     this.paused = true;
+    this.cancelBowDraw();
     this.input.clearActions();
     this.audio.setQuiet(true);
     this.screens.show('pause');
@@ -456,6 +465,8 @@ export class Game {
   }
 
   private showLevelUp(): void {
+    this.cancelBowDraw();
+    this.input.clearActions();
     const choices = drawPerkChoices(this.perks, this.rng);
     if (choices.length === 0) {
       this.pendingLevelUps = 0;
@@ -1211,6 +1222,8 @@ export class Game {
     this.coldTickTimer = 0;
     this.deathCause = 'cold';
     this.tutorialActive = false;
+    this.input.resetHeld();
+    this.cancelBowDraw();
     this.player.reset();
     this.campfire.reset();
     this.vfx.clear();
@@ -1456,6 +1469,7 @@ export class Game {
   }
 
   private readonly onWindowBlur = () => {
+    this.cancelBowDraw();
     if (this.screens.activeScreen === 'none' && !this.paused) this.openPause();
   };
 

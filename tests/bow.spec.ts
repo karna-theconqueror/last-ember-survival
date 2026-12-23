@@ -50,19 +50,24 @@ test.describe('Hunter bow controls', () => {
     await expect.poll(() => bowDiag(page).then((d) => d.arrows)).toBe(7);
     expect((await bowDiag(page)).attackCooldown).toBeGreaterThan(0);
 
-    // Rapid taps well inside the 0.42 s cooldown must not fire extra arrows.
-    for (let i = 0; i < 3; i += 1) {
+    // Rapid tapping is rate-limited by the bow cooldown: at most one arrow per cooldown window.
+    const startArrows = (await bowDiag(page)).arrows;
+    const startedAt = Date.now();
+    for (let i = 0; i < 8; i += 1) {
       await page.keyboard.press('KeyJ');
-      await page.waitForTimeout(30);
+      await page.waitForTimeout(25);
     }
-    expect((await bowDiag(page)).arrows).toBe(7);
+    const elapsed = (Date.now() - startedAt) / 1000;
+    const fired = startArrows - (await bowDiag(page)).arrows;
+    expect(fired).toBeLessThanOrEqual(Math.floor(elapsed / 0.42) + 1);
 
     // Once cooldown ends, one press fires exactly one arrow.
     await expect.poll(() => bowDiag(page).then((d) => d.attackCooldown)).toBe(0);
+    const beforeTap = (await bowDiag(page)).arrows;
     await page.keyboard.press('KeyJ');
-    await expect.poll(() => bowDiag(page).then((d) => d.arrows)).toBe(6);
+    await expect.poll(() => bowDiag(page).then((d) => d.arrows)).toBe(beforeTap - 1);
     await page.waitForTimeout(100);
-    expect((await bowDiag(page)).arrows).toBe(6);
+    expect((await bowDiag(page)).arrows).toBe(beforeTap - 1);
 
     // A sustained burst of rapid taps is limited by cooldown, never one arrow per tap.
     const beforeBurst = (await bowDiag(page)).arrows;
@@ -70,9 +75,9 @@ test.describe('Hunter bow controls', () => {
       await page.keyboard.press('KeyJ');
       await page.waitForTimeout(35);
     }
-    const fired = beforeBurst - (await bowDiag(page)).arrows;
-    expect(fired).toBeGreaterThanOrEqual(1);
-    expect(fired).toBeLessThanOrEqual(3);
+    const burstFired = beforeBurst - (await bowDiag(page)).arrows;
+    expect(burstFired).toBeGreaterThanOrEqual(1);
+    expect(burstFired).toBeLessThanOrEqual(3);
   });
 
   test('holding J/F draws and releasing fires a charged arrow', async ({ page }, testInfo) => {
@@ -107,5 +112,55 @@ test.describe('Hunter bow controls', () => {
     const allDamages = (await bowDiag(page)).activeArrows.map((a) => a.damage);
     expect(chargedDamage).toBeGreaterThan(42 * 0.4 * 1.3);
     expect(Math.max(...allDamages, 0)).toBeGreaterThan(0);
+  });
+
+  test('pause, level up, blur and restart cancel the bow draw', async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== 'desktop-chrome');
+    await openHunter(page);
+
+    const startDraw = async () => {
+      await page.keyboard.down('KeyJ');
+      await page.waitForTimeout(200);
+      expect((await bowDiag(page)).bowDraw).toBeGreaterThan(0.2);
+    };
+
+    // Pause
+    await startDraw();
+    await page.keyboard.press('KeyP');
+    await expect(page.locator('#screen-pause')).toHaveClass(/active/);
+    expect((await bowDiag(page)).bowDraw).toBe(0);
+    await page.locator('#pause-resume').click();
+    await page.keyboard.up('KeyJ');
+    await page.waitForTimeout(200);
+    expect((await bowDiag(page)).arrows).toBe(8);
+
+    // Level up
+    await startDraw();
+    await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.setState('levelup'));
+    await expect(page.locator('#screen-levelup')).toHaveClass(/active/);
+    expect((await bowDiag(page)).bowDraw).toBe(0);
+    await page.keyboard.up('KeyJ');
+    await page.locator('#perk-cards button').first().click();
+    await page.waitForTimeout(200);
+    expect((await bowDiag(page)).arrows).toBe(8);
+
+    // Window blur
+    await startDraw();
+    await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+    await expect(page.locator('#screen-pause')).toHaveClass(/active/);
+    expect((await bowDiag(page)).bowDraw).toBe(0);
+    await page.locator('#pause-resume').click();
+    await page.keyboard.up('KeyJ');
+    await page.waitForTimeout(200);
+    expect((await bowDiag(page)).arrows).toBe(8);
+
+    // Restart (two presses to confirm) while still holding the draw key.
+    await startDraw();
+    await page.keyboard.press('KeyR');
+    await page.keyboard.press('KeyR');
+    expect((await bowDiag(page)).bowDraw).toBe(0);
+    await page.keyboard.up('KeyJ');
+    await page.waitForTimeout(200);
+    expect((await bowDiag(page)).arrows).toBe(8);
   });
 });

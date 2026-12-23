@@ -153,8 +153,10 @@ test('bot playtest: gathering, night wave, fire feeding, pause and restart', asy
   await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.setState('game-over'));
   await expect(page.locator('#gameover-title')).toHaveText('THE FIRE WENT OUT');
   await page.locator('#gameover-retry').click();
+  await expect
+    .poll(() => page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__?.phase))
+    .toBe('day');
   const restarted = await sample();
-  expect(restarted!.phase).toBe('day');
   expect(restarted!.health).toBe(100);
   expect(restarted!.complete).toBe(false);
 
