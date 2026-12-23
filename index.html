@@ -37,6 +37,7 @@
           </div>
           <div class="hud-buttons">
             <button id="mute-button" type="button" title="Toggle sound" aria-label="Toggle sound">♪</button>
+            <button id="restart-button" class="touch-only" type="button" title="Restart" aria-label="Restart">↻</button>
             <button id="pause-button" type="button" title="Pause" aria-label="Pause">II</button>
           </div>
         </div>
@@ -76,6 +77,7 @@
         <div class="touch-actions">
           <button id="eat-button" class="small" type="button">EAT</button>
           <button id="dash-button" class="small" type="button">DASH</button>
+          <button id="sprint-button" class="small" type="button">RUN</button>
           <button id="attack-button" type="button">HIT</button>
         </div>
       </div>
@@ -88,7 +90,7 @@
             Scavenge the woods by day. Hold the campfire against the infected by night.
           </p>
           <div id="overlay-stats" class="overlay-stats hidden"></div>
-          <div id="overlay-controls" class="controls">
+          <div id="overlay-controls" class="controls keyboard">
             <div><kbd>W A S D</kbd> Move</div>
             <div><kbd>Mouse</kbd> Aim</div>
             <div><kbd>Click</kbd> / <kbd>J</kbd> Swing bat</div>
@@ -97,6 +99,15 @@
             <div><kbd>Q</kbd> Eat berries</div>
             <div><kbd>Walk to fire</kbd> Feed wood</div>
             <div><kbd>P</kbd> Pause · <kbd>R</kbd> Restart</div>
+          </div>
+          <div id="overlay-touch-controls" class="controls touch">
+            <div><strong>Stick</strong> Move</div>
+            <div><strong>HIT</strong> Swing bat</div>
+            <div><strong>RUN</strong> Sprint</div>
+            <div><strong>DASH</strong> Dodge</div>
+            <div><strong>EAT</strong> Berries</div>
+            <div><strong>Walk to fire</strong> Feed wood</div>
+            <div><strong>↻</strong> Restart (tap twice)</div>
           </div>
           <button id="primary-button" type="button">START SURVIVING</button>
           <button id="secondary-button" class="secondary hidden" type="button">CONTINUE ENDLESS</button>

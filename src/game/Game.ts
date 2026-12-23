@@ -82,7 +82,11 @@ export class Game {
     const attackButton = this.getElement('#attack-button');
     const dashButton = this.getElement('#dash-button');
     const eatButton = this.getElement('#eat-button');
-    this.input = new InputController(canvas, stick, knob, attackButton, dashButton, eatButton);
+    const sprintButton = this.getElement('#sprint-button');
+    const restartButton = this.getElement('#restart-button');
+    this.input = new InputController(
+      canvas, stick, knob, attackButton, dashButton, eatButton, sprintButton, restartButton,
+    );
 
     this.world = new World(this.scene, this.rng);
     this.obstacles.push(...this.world.obstacles, { x: 0, z: 0, radius: CONFIG.fire.solidRadius });
@@ -109,6 +113,9 @@ export class Game {
       resizeRenderer(this.renderer, this.camera, this.tuning.maxDpr);
     });
 
+    window.addEventListener('blur', this.onWindowBlur);
+    document.addEventListener('visibilitychange', this.onVisibilityChange);
+
     this.resetRun(false);
     this.phase = 'menu';
     this.hud.setOverlay('menu');
@@ -122,8 +129,18 @@ export class Game {
     this.loop.start();
   }
 
+  private readonly onWindowBlur = () => {
+    if (this.isPlayablePhase() && !this.paused) this.togglePause();
+  };
+
+  private readonly onVisibilityChange = () => {
+    if (document.hidden) this.onWindowBlur();
+  };
+
   dispose(): void {
     this.loop.stop();
+    window.removeEventListener('blur', this.onWindowBlur);
+    document.removeEventListener('visibilitychange', this.onVisibilityChange);
     this.input.dispose();
     this.audio.dispose();
     this.debugTools.dispose();

@@ -26,6 +26,8 @@ export class InputController {
 
   private readonly mouseNdc = new THREE.Vector2();
   private mouseAimActive = false;
+  private lastMouseMove = 0;
+  private touchSprint = false;
   private readonly raycaster = new THREE.Raycaster();
   private readonly groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   private readonly aimPoint = new THREE.Vector3();
@@ -68,6 +70,7 @@ export class InputController {
     this.pointer.set(0, 0);
     this.pointerState.active = false;
     this.pointerState.id = null;
+    this.touchSprint = false;
     this.updateKnob();
   };
 
@@ -79,6 +82,7 @@ export class InputController {
       -((event.clientY - rect.top) / rect.height) * 2 + 1,
     );
     this.mouseAimActive = true;
+    this.lastMouseMove = performance.now();
   };
 
   private readonly onCanvasPointerDown = (event: PointerEvent) => {
@@ -139,6 +143,8 @@ export class InputController {
     attackButton: HTMLElement,
     dashButton: HTMLElement,
     eatButton: HTMLElement,
+    sprintButton: HTMLElement,
+    restartButton: HTMLElement,
   ) {
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
@@ -153,6 +159,24 @@ export class InputController {
     this.bindActionButton(attackButton, 'attack');
     this.bindActionButton(dashButton, 'dash');
     this.bindActionButton(eatButton, 'eat');
+    this.bindActionButton(restartButton, 'restart');
+    const sprintDown = (event: PointerEvent) => {
+      event.preventDefault();
+      this.touchSprint = true;
+    };
+    const sprintUp = () => {
+      this.touchSprint = false;
+    };
+    sprintButton.addEventListener('pointerdown', sprintDown);
+    sprintButton.addEventListener('pointerup', sprintUp);
+    sprintButton.addEventListener('pointercancel', sprintUp);
+    sprintButton.addEventListener('pointerleave', sprintUp);
+    this.cleanups.push(() => {
+      sprintButton.removeEventListener('pointerdown', sprintDown);
+      sprintButton.removeEventListener('pointerup', sprintUp);
+      sprintButton.removeEventListener('pointercancel', sprintUp);
+      sprintButton.removeEventListener('pointerleave', sprintUp);
+    });
   }
 
   readMovement(target: THREE.Vector2): THREE.Vector2 {
@@ -168,12 +192,14 @@ export class InputController {
   }
 
   isSprintHeld(): boolean {
-    return this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+    return this.touchSprint || this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
   }
 
-  /** Mouse ground aim, falling back to the last movement direction. */
+  /** Mouse ground aim until the mouse goes idle, then movement keys take over. */
   readAim(playerPosition: THREE.Vector3, camera: THREE.Camera, move: THREE.Vector2, target: THREE.Vector2): THREE.Vector2 {
-    if (this.mouseAimActive) {
+    const mouseIdle = performance.now() - this.lastMouseMove > CONFIG.input.mouseAimIdleSeconds * 1000;
+    const keySteering = this.keyVector.lengthSq() > 0.01;
+    if (this.mouseAimActive && !(keySteering && mouseIdle)) {
       this.raycaster.setFromCamera(this.mouseNdc, camera);
       if (this.raycaster.ray.intersectPlane(this.groundPlane, this.aimPoint)) {
         target.set(this.aimPoint.x - playerPosition.x, this.aimPoint.z - playerPosition.z);

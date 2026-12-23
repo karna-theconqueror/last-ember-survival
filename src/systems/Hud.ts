@@ -42,7 +42,7 @@ export class Hud {
       'fire-num', 'wood-value', 'berries-value', 'status-line', 'damage-vignette',
       'night-vignette', 'overlay', 'overlay-title', 'overlay-subtitle',
       'overlay-stats', 'overlay-controls', 'primary-button', 'secondary-button',
-      'mute-button', 'pause-button',
+      'mute-button', 'pause-button', 'restart-button',
     ];
     for (const id of ids) {
       const node = document.getElementById(id);
@@ -149,8 +149,9 @@ export class Hud {
     const shown = kind !== 'none';
     this.overlay.classList.toggle('hidden', !shown);
     // Hidden or inactive controls must never be reachable by keyboard focus.
-    for (const id of ['primary-button', 'secondary-button', 'pause-button', 'mute-button']) {
-      const button = this.el[id] as HTMLButtonElement;
+    for (const id of ['primary-button', 'secondary-button', 'pause-button', 'mute-button', 'restart-button']) {
+      const button = this.el[id] as HTMLButtonElement | null;
+      if (!button) continue;
       button.disabled = id.startsWith('primary') || id.startsWith('secondary') ? !shown : shown;
       button.tabIndex = button.disabled ? -1 : 0;
     }
