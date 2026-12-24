@@ -88,9 +88,8 @@ test.describe('Hunter bow controls', () => {
 
     // Hold J long enough for a full draw; no arrow leaves until release.
     await page.keyboard.down('KeyJ');
-    await page.waitForTimeout(550);
+    await expect.poll(() => bowDiag(page).then((d) => d.bowDraw), { timeout: 5000 }).toBeGreaterThan(0.8);
     const drawing = await bowDiag(page);
-    expect(drawing.bowDraw).toBeGreaterThan(0.8);
     expect(drawing.arrows).toBe(8);
 
     await page.keyboard.up('KeyJ');
@@ -104,8 +103,7 @@ test.describe('Hunter bow controls', () => {
     // Wait out cooldown, then repeat with F.
     await page.waitForTimeout(500);
     await page.keyboard.down('KeyF');
-    await page.waitForTimeout(550);
-    expect((await bowDiag(page)).bowDraw).toBeGreaterThan(0.8);
+    await expect.poll(() => bowDiag(page).then((d) => d.bowDraw), { timeout: 5000 }).toBeGreaterThan(0.8);
     expect((await bowDiag(page)).arrows).toBe(7);
     await page.keyboard.up('KeyF');
     await expect.poll(() => bowDiag(page).then((d) => d.arrows)).toBe(6);
@@ -122,8 +120,7 @@ test.describe('Hunter bow controls', () => {
 
     const startDraw = async () => {
       await page.keyboard.down('KeyJ');
-      await page.waitForTimeout(200);
-      expect((await bowDiag(page)).bowDraw).toBeGreaterThan(0.2);
+      await expect.poll(() => bowDiag(page).then((d) => d.bowDraw), { timeout: 5000 }).toBeGreaterThan(0.2);
     };
 
     // Pause

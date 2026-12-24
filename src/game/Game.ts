@@ -5,6 +5,7 @@ import { createRenderer, resizeRenderer } from '../core/Renderer';
 import { Infected } from '../entities/Infected';
 import { Player, type CircleObstacle } from '../entities/Player';
 import { ResourceNode } from '../entities/Resource';
+import { RenderPipeline } from '../systems/RenderPipeline';
 import { AudioSystem } from '../systems/AudioSystem';
 import { Campfire } from '../systems/Campfire';
 import { CameraRig } from '../systems/CameraRig';
@@ -46,6 +47,7 @@ export class Game {
   private readonly audio = new AudioSystem();
   private readonly hud: Hud;
   private readonly screens: Screens;
+  private readonly pipeline: RenderPipeline;
   private readonly cameraRig = new CameraRig(this.camera);
   private readonly infected: Infected[] = [];
   private readonly resources: ResourceNode[] = [];
@@ -110,6 +112,7 @@ export class Game {
   constructor(private readonly canvas: HTMLCanvasElement) {
     this.renderer = createRenderer(canvas);
     this.renderer.toneMappingExposure = this.tuning.exposure;
+    this.pipeline = new RenderPipeline(this.renderer, this.scene, this.camera);
 
     const stick = this.getElement('#touch-stick');
     const knob = this.getElement('#touch-knob');
@@ -177,7 +180,7 @@ export class Game {
         this.screens.show('none');
         this.audio.setQuiet(false);
         this.hud.setGameplayActive(true);
-        this.cameraRig.snapTo(this.player.group.position);
+        this.cameraRig.snapTo(this.player.group.position, this.obstacles);
       },
       onSettingsChanged: (state) => {
         this.progress = state;
@@ -201,6 +204,7 @@ export class Game {
     this.resetRun(false);
     this.startLoading();
     resizeRenderer(this.renderer, this.camera, this.tuning.maxDpr);
+    this.pipeline.resize(this.canvas.clientWidth, this.canvas.clientHeight);
     if (import.meta.env.DEV) {
       this.installTestHooks();
       this.publishDiagnostics();
@@ -229,6 +233,7 @@ export class Game {
     for (const node of this.resources) node.dispose();
     this.arrowGeo.dispose();
     this.arrowMat.dispose();
+    this.pipeline.dispose();
     this.renderer.dispose();
     if (import.meta.env.DEV) {
       window.__THREE_GAME_DIAGNOSTICS__ = undefined;
@@ -241,6 +246,12 @@ export class Game {
     resizeRenderer(this.renderer, this.camera, this.tuning.maxDpr);
     this.visualTime = elapsed;
     this.input.tick(delta);
+    if (resizeRenderer(this.renderer, this.camera, this.tuning.maxDpr)) {
+      this.pipeline.resize(this.canvas.clientWidth, this.canvas.clientHeight);
+    }
+    const drag = this.input.consumeCameraDrag();
+    if (drag.yaw !== 0 || drag.pitch !== 0) this.cameraRig.orbit(drag.yaw, drag.pitch);
+    this.input.setCameraYaw(this.cameraRig.yaw);
 
     const screen = this.screens.activeScreen;
     if (screen === 'loading') {
@@ -295,7 +306,10 @@ export class Game {
     this.updateArrows(delta);
     this.updateLighting(delta);
     this.vfx.update(delta);
-    this.cameraRig.update(delta, this.player.group.position, this.tuning.cameraLag, this.reducedMotion || !this.screenShake);
+    this.cameraRig.update(
+      delta, this.player.group.position, this.obstacles,
+      this.tuning.cameraLag, this.reducedMotion, this.screenShake,
+    );
     const occluderTargets = [this.player.group.position];
     for (const enemy of this.infected) if (enemy.alive) occluderTargets.push(enemy.group.position);
     this.world.updateOcclusion(this.camera, occluderTargets, delta);
@@ -310,7 +324,7 @@ export class Game {
   }
 
   private render(): void {
-    this.renderer.render(this.scene, this.camera);
+    this.pipeline.render();
   }
 
   // ---- Screen flow -------------------------------------------------------
@@ -393,7 +407,7 @@ export class Game {
     this.screens.show('menu');
     this.hud.setGameplayActive(false);
     this.audio.setQuiet(true);
-    this.cameraRig.snapTo(this.player.group.position);
+    this.cameraRig.snapTo(this.player.group.position, this.obstacles);
     // Dramatic low menu framing over the survivor and campfire (gameplay angles stay unchanged).
     this.camera.position.set(-5.5, 4.2, 7.5);
     this.camera.lookAt(0, 1.1, 0.8);
@@ -423,7 +437,9 @@ export class Game {
     this.screens.show('none');
     this.hud.setGameplayActive(true);
     this.audio.setQuiet(false);
-    this.cameraRig.snapTo(this.player.group.position);
+    this.cameraRig.yaw = 0;
+    this.cameraRig.pitch = CONFIG.cameras[this.progress.cameraAngle].pitch;
+    this.cameraRig.snapTo(this.player.group.position, this.obstacles);
   }
 
   /** Cancel an in-progress bow draw so no arrow fires on resume. */
@@ -504,7 +520,7 @@ export class Game {
     this.screens.show('none');
     this.hud.setGameplayActive(true);
     this.audio.setQuiet(false);
-    this.cameraRig.snapTo(this.player.group.position);
+    this.cameraRig.snapTo(this.player.group.position, this.obstacles);
   }
 
   private checkUnlocks(): string[] {
@@ -518,11 +534,9 @@ export class Game {
   private applyCameraAngle(id: CameraAngleId, notify = false): void {
     const preset = CONFIG.cameras[id] ?? CONFIG.cameras.default;
     this.progress.cameraAngle = id;
-    this.camera.fov = preset.fov;
-    this.camera.updateProjectionMatrix();
-    this.cameraRig.setOffset(preset.offset);
+    this.cameraRig.setPreset(preset);
     if (this.screens.activeScreen === 'none') {
-      this.cameraRig.snapTo(this.player.group.position);
+      this.cameraRig.snapTo(this.player.group.position, this.obstacles);
     }
     if (notify) {
       saveProgress(this.progress);
@@ -543,6 +557,7 @@ export class Game {
     this.screenShake = this.progress.screenShake;
     this.tuning.maxDpr = this.progress.quality === 'low' ? 1 : this.progress.quality === 'medium' ? 1.5 : 2;
     this.world.setQuality(this.progress.quality);
+    this.pipeline.setQuality(this.progress.quality);
     this.audio.setVolume(this.progress.volume);
     this.audio.setLevels(this.progress.music, this.progress.sfx);
     this.hud?.setVolume(this.progress.volume);
@@ -1273,7 +1288,7 @@ export class Game {
     this.player.group.visible = true;
     this.previewPlayer.group.visible = false;
     this.world.setNightFactor(0);
-    this.cameraRig.snapTo(this.player.group.position);
+    this.cameraRig.snapTo(this.player.group.position, this.obstacles);
     this.input.clearActions();
     this.audio.setQuiet(!beginPlay);
     this.startDay();
@@ -1396,6 +1411,7 @@ export class Game {
           y: this.player.group.position.y,
           z: this.player.group.position.z,
         },
+        facing: { x: this.player.facing.x, y: this.player.facing.y },
         speed: this.player.velocity.length(),
         health: this.player.health,
         hunger: this.player.hunger,

@@ -28,6 +28,7 @@ export type GameDiagnostics = {
   activeArrows: Array<{ damage: number; speed: number }>;
   player: {
     position: { x: number; y: number; z: number };
+    facing: { x: number; y: number };
     speed: number;
     health: number;
     hunger: number;

@@ -237,10 +237,12 @@ export class Screens {
     let index = 0;
     for (const pos of positions) {
       this.proj.copy(pos).setY(1).project(camera);
-      const onScreen = Math.abs(this.proj.x) <= 0.94 && Math.abs(this.proj.y) <= 0.94 && this.proj.z < 1;
-      if (onScreen) continue;
+      const behind = this.proj.z > 1;
+      const nx = behind ? -this.proj.x : this.proj.x;
+      const ny = behind ? -this.proj.y : this.proj.y;
+      if (!behind && Math.abs(nx) <= 0.94 && Math.abs(ny) <= 0.94) continue;
       const arrow = this.getArrow(index++);
-      const angle = Math.atan2(-this.proj.x, -this.proj.y);
+      const angle = Math.atan2(nx, ny);
       const x = width / 2 + Math.sin(angle) * (width / 2 - margin);
       const y = height / 2 - Math.cos(angle) * (height / 2 - margin);
       arrow.style.display = 'block';

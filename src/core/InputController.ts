@@ -31,6 +31,10 @@ export class InputController {
   private attackHeld = false;
   private attackSuppress = false;
   private readonly attackKeys = new Set<string>();
+  private cameraYaw = 0;
+  private cameraYawDelta = 0;
+  private cameraPitchDelta = 0;
+  private cameraDrag: { id: number; x: number; y: number } | null = null;
   private readonly raycaster = new THREE.Raycaster();
   private readonly groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   private readonly aimPoint = new THREE.Vector3();
@@ -82,12 +86,24 @@ export class InputController {
     this.pointerState.id = null;
     this.touchSprint = false;
     this.attackHeld = false;
+    this.cameraDrag = null;
+    this.cameraYawDelta = 0;
+    this.cameraPitchDelta = 0;
     this.attackKeys.clear();
     this.attackSuppress = false;
     this.updateKnob();
   };
 
   private readonly onCanvasPointerMove = (event: PointerEvent) => {
+    if (this.cameraDrag && event.pointerId === this.cameraDrag.id) {
+      const dx = event.clientX - this.cameraDrag.x;
+      const dy = event.clientY - this.cameraDrag.y;
+      this.cameraDrag.x = event.clientX;
+      this.cameraDrag.y = event.clientY;
+      this.cameraYawDelta -= dx * CONFIG.camera.dragSensitivity;
+      this.cameraPitchDelta += dy * CONFIG.camera.dragSensitivity * 0.6;
+      return;
+    }
     if (event.pointerType !== 'mouse') return;
     const rect = this.canvas.getBoundingClientRect();
     this.mouseNdc.set(
@@ -99,6 +115,17 @@ export class InputController {
   };
 
   private readonly onCanvasPointerDown = (event: PointerEvent) => {
+    const orbitDrag = event.pointerType === 'touch' || (event.pointerType === 'mouse' && event.button === 2);
+    if (orbitDrag) {
+      event.preventDefault();
+      this.cameraDrag = { id: event.pointerId, x: event.clientX, y: event.clientY };
+      try {
+        this.canvas.setPointerCapture(event.pointerId);
+      } catch {
+        // Synthetic events may not have a capturable pointer id.
+      }
+      return;
+    }
     if (event.pointerType === 'mouse' && event.button === 0) {
       this.onCanvasPointerMove(event);
       this.attackHeld = true;
@@ -106,7 +133,8 @@ export class InputController {
     }
   };
 
-  private readonly onCanvasPointerUp = () => {
+  private readonly onCanvasPointerUp = (event: PointerEvent) => {
+    if (this.cameraDrag && event.pointerId === this.cameraDrag.id) this.cameraDrag = null;
     this.attackHeld = false;
     this.clearAttackSuppressIfReleased();
   };
@@ -214,6 +242,17 @@ export class InputController {
     });
   }
 
+  setCameraYaw(yaw: number): void {
+    this.cameraYaw = yaw;
+  }
+
+  consumeCameraDrag(): { yaw: number; pitch: number } {
+    const drag = { yaw: this.cameraYawDelta, pitch: this.cameraPitchDelta };
+    this.cameraYawDelta = 0;
+    this.cameraPitchDelta = 0;
+    return drag;
+  }
+
   readMovement(target: THREE.Vector2): THREE.Vector2 {
     this.keyVector.set(0, 0);
     if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) this.keyVector.x -= 1;
@@ -221,7 +260,14 @@ export class InputController {
     if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) this.keyVector.y -= 1;
     if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) this.keyVector.y += 1;
 
-    target.copy(this.keyVector).add(this.pointer);
+    const axisX = this.keyVector.x + this.pointer.x;
+    const axisY = this.keyVector.y + this.pointer.y;
+    // Camera-relative world movement: forward = (-sin yaw, -cos yaw), right = (cos yaw, -sin yaw).
+    const rightX = Math.cos(this.cameraYaw);
+    const rightZ = -Math.sin(this.cameraYaw);
+    const forwardX = -Math.sin(this.cameraYaw);
+    const forwardZ = -Math.cos(this.cameraYaw);
+    target.set(rightX * axisX - forwardX * axisY, rightZ * axisX - forwardZ * axisY);
     if (target.lengthSq() > 1) target.normalize();
     return target;
   }

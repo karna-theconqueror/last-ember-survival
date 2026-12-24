@@ -70,9 +70,15 @@ test.describe('bug fixes', () => {
     await freshPage(page);
     await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.setState('night'));
     const before = await diag(page);
-    await page.evaluate(({ x, z }) => {
-      window.__THREE_GAME_TEST_HOOKS__?.spawnEnemy('shambler', x, z + 1.9);
-    }, before.player);
+    await page.evaluate(() => {
+      const d = window.__THREE_GAME_DIAGNOSTICS__;
+      if (!d) return;
+      window.__THREE_GAME_TEST_HOOKS__?.spawnEnemy(
+        'shambler',
+        d.player.position.x + d.player.facing.x * 1.9,
+        d.player.position.z + d.player.facing.y * 1.9,
+      );
+    });
 
     for (let i = 0; i < 14; i += 1) {
       if ((await diag(page)).infected.kills > before.infected.kills) break;
@@ -142,7 +148,11 @@ test.describe('bug fixes', () => {
       const d = window.__THREE_GAME_DIAGNOSTICS__;
       if (!d) return;
       hooks?.setArrows(0);
-      hooks?.spawnEnemy('shambler', d.player.position.x, d.player.position.z + 1.8);
+      hooks?.spawnEnemy(
+        'shambler',
+        d.player.position.x + d.player.facing.x * 1.8,
+        d.player.position.z + d.player.facing.y * 1.8,
+      );
     });
     const before = await diag(page);
     const hpBefore = before.infected.enemies.find((e) => e.kind === 'shambler')?.hp ?? 0;

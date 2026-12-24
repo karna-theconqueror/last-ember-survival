@@ -2,16 +2,16 @@ import * as THREE from 'three';
 import { CONFIG } from '../game/config';
 import type { CircleObstacle } from '../entities/Player';
 
-const DAY_SKY = new THREE.Color('#89a7a0');
-const NIGHT_SKY = new THREE.Color('#162238');
-const DAY_FOG = new THREE.Color('#8ea99f');
-const NIGHT_FOG = new THREE.Color('#1a2940');
-const DAY_SUN = new THREE.Color('#fff0c7');
-const NIGHT_MOON = new THREE.Color('#7fa2d6');
-const DAY_HEMI_SKY = new THREE.Color('#d8efe2');
-const NIGHT_HEMI_SKY = new THREE.Color('#2b3e63');
-const DAY_HEMI_GROUND = new THREE.Color('#3f4a35');
-const NIGHT_HEMI_GROUND = new THREE.Color('#141b22');
+const DAY_SKY = new THREE.Color('#7db8e8');
+const NIGHT_SKY = new THREE.Color('#1c1b3a');
+const DAY_FOG = new THREE.Color('#a8d4ef');
+const NIGHT_FOG = new THREE.Color('#2d2c55');
+const DAY_SUN = new THREE.Color('#fff5d6');
+const NIGHT_MOON = new THREE.Color('#a4b9ff');
+const DAY_HEMI_SKY = new THREE.Color('#cdeaff');
+const NIGHT_HEMI_SKY = new THREE.Color('#464b80');
+const DAY_HEMI_GROUND = new THREE.Color('#45523a');
+const NIGHT_HEMI_GROUND = new THREE.Color('#1c1c36');
 
 export class World {
   readonly group = new THREE.Group();
@@ -20,6 +20,10 @@ export class World {
   private readonly hemi: THREE.HemisphereLight;
   private readonly sun: THREE.DirectionalLight;
   private readonly fog: THREE.Fog;
+  private readonly stars: THREE.Points;
+  private readonly starMaterial: THREE.PointsMaterial;
+  private readonly moon: THREE.Mesh;
+  private readonly moonMaterial: THREE.MeshBasicMaterial;
   private readonly innerTrees: Array<{
     x: number;
     z: number;
@@ -51,7 +55,34 @@ export class World {
     this.sun.shadow.camera.top = 26;
     this.sun.shadow.camera.bottom = -26;
     this.sun.shadow.bias = -0.0006;
+    this.sun.shadow.radius = 3;
     scene.add(this.sun);
+
+    // Moon and stars positioned in the third-person camera's forward sky.
+    const starCount = 240;
+    const starPositions = new Float32Array(starCount * 3);
+    for (let i = 0; i < starCount; i += 1) {
+      const angle = -Math.PI * 0.15 - rng() * Math.PI * 0.7;
+      const radius = 65 + rng() * 25;
+      starPositions[i * 3] = Math.cos(angle) * radius;
+      starPositions[i * 3 + 1] = 12 + rng() * 28;
+      starPositions[i * 3 + 2] = Math.sin(angle) * radius;
+    }
+    const starGeo = new THREE.BufferGeometry();
+    starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
+    this.starMaterial = new THREE.PointsMaterial({
+      color: '#eef2ff', size: 0.42, transparent: true, opacity: 0, depthWrite: false, fog: false,
+    });
+    this.stars = new THREE.Points(starGeo, this.starMaterial);
+    scene.add(this.stars);
+
+    this.moonMaterial = new THREE.MeshBasicMaterial({
+      color: '#eef2ff', transparent: true, opacity: 0, fog: false,
+    });
+    this.moon = new THREE.Mesh(new THREE.SphereGeometry(2.6, 20, 14), this.moonMaterial);
+    this.moon.position.set(-10, 15, -65);
+    scene.add(this.moon);
+    this.disposables.push(starGeo, this.starMaterial, this.moon.geometry, this.moonMaterial);
 
     this.createGround(rng);
     this.createForest(rng);
@@ -65,18 +96,20 @@ export class World {
     const t = THREE.MathUtils.clamp(factor, 0, 1);
     (this.scene.background as THREE.Color).copy(DAY_SKY).lerp(NIGHT_SKY, t);
     this.fog.color.copy(DAY_FOG).lerp(NIGHT_FOG, t);
-    this.fog.near = 26 - t * 10;
-    this.fog.far = 68 - t * 22;
+    this.fog.near = 24 - t * 8;
+    this.fog.far = 72 - t * 18;
     this.sun.color.copy(DAY_SUN).lerp(NIGHT_MOON, t);
-    this.sun.intensity = 2.4 - t * 1.5;
-    this.sun.position.set(-14 + t * 22, 20 - t * 2, 10 - t * 6);
+    this.sun.intensity = 2.4 - t * 1.25;
+    this.sun.position.set(-14 + t * 8, 20 - t * 2, 10 - t * 20);
     this.hemi.color.copy(DAY_HEMI_SKY).lerp(NIGHT_HEMI_SKY, t);
     this.hemi.groundColor.copy(DAY_HEMI_GROUND).lerp(NIGHT_HEMI_GROUND, t);
-    this.hemi.intensity = 1.5 - t * 0.72;
+    this.hemi.intensity = 1.5 - t * 0.55;
+    this.starMaterial.opacity = Math.max(0, (t - 0.3) / 0.7) * 0.9;
+    this.moonMaterial.opacity = Math.max(0, (t - 0.25) / 0.75) * 0.95;
   }
 
   setQuality(quality: 'low' | 'medium' | 'high'): void {
-    const size = quality === 'low' ? 512 : quality === 'medium' ? 1024 : 2048;
+    const size = quality === 'low' ? 512 : quality === 'medium' ? 768 : 1024;
     if (this.sun.shadow.mapSize.x !== size) {
       this.sun.shadow.mapSize.set(size, size);
       this.sun.shadow.map?.dispose();
@@ -363,6 +396,6 @@ export class World {
 
   dispose(): void {
     for (const item of this.disposables) item.dispose();
-    this.scene.remove(this.group, this.hemi, this.sun);
+    this.scene.remove(this.group, this.hemi, this.sun, this.stars, this.moon);
   }
 }

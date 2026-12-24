@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { CONFIG } from '../game/config';
 
 const EMBER_COUNT = 28;
+const SMOKE_COUNT = 16;
 
 export class Campfire {
   readonly group = new THREE.Group();
@@ -17,8 +18,12 @@ export class Campfire {
   private readonly emberPositions: Float32Array;
   private readonly emberSpeeds: Float32Array;
   private readonly emberLives: Float32Array;
+  private readonly smoke: THREE.Points;
+  private readonly smokePositions: Float32Array;
+  private readonly smokeLives: Float32Array;
   private readonly geometries: THREE.BufferGeometry[] = [];
   private readonly materials: THREE.Material[] = [];
+  private readonly textures: THREE.Texture[] = [];
 
   constructor() {
     const stoneMat = new THREE.MeshStandardMaterial({ color: '#5b5d58', roughness: 0.95, flatShading: true });
@@ -123,6 +128,38 @@ export class Campfire {
     this.group.add(this.embers);
     this.geometries.push(emberGeo);
     this.materials.push(emberMat);
+
+    // Soft rising smoke puffs using a procedural radial alpha sprite.
+    const smokeCanvas = document.createElement('canvas');
+    smokeCanvas.width = 64;
+    smokeCanvas.height = 64;
+    const sctx = smokeCanvas.getContext('2d');
+    if (sctx) {
+      const grad = sctx.createRadialGradient(32, 32, 2, 32, 32, 32);
+      grad.addColorStop(0, 'rgba(180, 190, 210, 0.55)');
+      grad.addColorStop(0.55, 'rgba(140, 150, 175, 0.2)');
+      grad.addColorStop(1, 'rgba(120, 130, 150, 0)');
+      sctx.fillStyle = grad;
+      sctx.fillRect(0, 0, 64, 64);
+    }
+    const smokeTexture = new THREE.CanvasTexture(smokeCanvas);
+    this.smokePositions = new Float32Array(SMOKE_COUNT * 3);
+    this.smokeLives = new Float32Array(SMOKE_COUNT);
+    for (let i = 0; i < SMOKE_COUNT; i += 1) {
+      this.smokeLives[i] = (i / SMOKE_COUNT) * 3.6;
+      this.smokePositions[i * 3 + 1] = -20;
+    }
+    const smokeGeo = new THREE.BufferGeometry();
+    smokeGeo.setAttribute('position', new THREE.BufferAttribute(this.smokePositions, 3));
+    const smokeMat = new THREE.PointsMaterial({
+      color: '#b7bed2', map: smokeTexture, size: 1.1,
+      transparent: true, opacity: 0.28, depthWrite: false,
+    });
+    this.smoke = new THREE.Points(smokeGeo, smokeMat);
+    this.group.add(this.smoke);
+    this.geometries.push(smokeGeo);
+    this.textures.push(smokeTexture);
+    this.materials.push(smokeMat);
   }
 
   get burning(): boolean {
@@ -184,10 +221,26 @@ export class Campfire {
       }
     }
     this.embers.geometry.attributes.position.needsUpdate = true;
+
+    for (let i = 0; i < SMOKE_COUNT; i += 1) {
+      this.smokeLives[i] -= delta;
+      if (this.smokeLives[i] <= 0) {
+        this.smokeLives[i] = 2.8 + (i % 4) * 0.35;
+        this.smokePositions[i * 3] = Math.sin(elapsed + i) * 0.18;
+        this.smokePositions[i * 3 + 1] = 1.0;
+        this.smokePositions[i * 3 + 2] = Math.cos(elapsed + i) * 0.18;
+      } else {
+        this.smokePositions[i * 3 + 1] += delta * 0.85;
+        this.smokePositions[i * 3] += Math.sin(elapsed * 0.8 + i) * delta * 0.25;
+        this.smokePositions[i * 3 + 2] -= delta * 0.12;
+      }
+    }
+    this.smoke.geometry.attributes.position.needsUpdate = true;
   }
 
   dispose(): void {
     for (const geometry of this.geometries) geometry.dispose();
     for (const material of this.materials) material.dispose();
+    for (const texture of this.textures) texture.dispose();
   }
 }

@@ -209,11 +209,19 @@ export const CONFIG = {
     captions: ['The world went quiet.', 'Then the nights began.', 'Keep the last ember alive.'],
   },
 
+  camera: {
+    dragSensitivity: 0.006,
+    yawLerp: 10,
+    collisionPadding: 0.35,
+    minHeight: 0.8,
+    fov: 55,
+  },
+
   cameras: {
-    default: { label: 'STANDARD', offset: [0, 14.5, 12.5], fov: 50 },
-    close: { label: 'CLOSE', offset: [0, 9.5, 8.5], fov: 52 },
-    high: { label: 'TACTICAL', offset: [0, 22, 5.5], fov: 48 },
-    wide: { label: 'WIDE', offset: [0, 19, 17], fov: 52 },
+    default: { label: 'THIRD PERSON', distance: 7.4, pitch: 0.34, height: 1.4, fov: 55 },
+    close: { label: 'OVER SHOULDER', distance: 5.0, pitch: 0.24, height: 1.5, fov: 58 },
+    high: { label: 'TACTICAL', distance: 12.0, pitch: 0.72, height: 1.2, fov: 52 },
+    wide: { label: 'WIDE', distance: 10.0, pitch: 0.42, height: 1.6, fov: 58 },
   } as const,
 };
 
