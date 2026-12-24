@@ -1,14 +1,13 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, execSync } from 'node:child_process';
 import { cpSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 const root = process.cwd();
-const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
 const git = process.platform === 'win32' ? 'git.exe' : 'git';
 
 // Build with the GitHub Pages subpath base.
-execFileSync(npm, ['run', 'build'], {
+execSync('npm run build', {
   cwd: root,
   stdio: 'inherit',
   env: { ...process.env, GITHUB_PAGES: 'true' },
