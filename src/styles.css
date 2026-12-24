@@ -352,10 +352,19 @@ h2 { margin: 0 0 10px; font-family: var(--display); font-stretch: condensed; fon
 .ability-note { padding: 10px 12px; border-left: 3px solid var(--amber); background: rgba(0, 0, 0, 0.2); }
 .lock-note { margin-top: 8px; color: var(--blood); font-weight: 700; }
 
-.howto-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; text-align: left; margin: 14px 0; }
-.howto-card { padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: rgba(0, 0, 0, 0.2); font-size: 0.76rem; }
-.howto-card strong { color: var(--amber); letter-spacing: 0.08em; }
-.howto-card p { margin: 6px 0 0; color: rgba(243, 239, 226, 0.78); }
+.howto-pages { margin: 14px 0; text-align: left; }
+.howto-page { display: none; gap: 14px; align-items: stretch; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: rgba(0, 0, 0, 0.24); }
+.howto-page.active { display: grid; grid-template-columns: 130px 1fr; }
+.howto-art { min-height: 108px; border-radius: 8px; border: 1px solid rgba(245, 178, 76, 0.3); }
+.art-scavenge { background: radial-gradient(circle at 35% 65%, #b8834c 0 12%, transparent 14%), radial-gradient(circle at 70% 40%, #d8464e 0 10%, transparent 12%), linear-gradient(160deg, #3e5c3b, #1b241d); }
+.art-fire { background: radial-gradient(circle at 50% 65%, #ff9b45 0 14%, rgba(255, 122, 61, 0.25) 32%, transparent 55%), linear-gradient(160deg, #2a3448, #10141c); }
+.art-fight { background: radial-gradient(circle at 60% 55%, #ff4b3e 0 12%, transparent 40%), linear-gradient(160deg, #3a2534, #12131d); }
+.howto-copy strong { color: var(--amber); font-family: var(--display); letter-spacing: 0.1em; }
+.howto-copy p { margin: 6px 0 0; font-size: 0.78rem; color: rgba(243, 239, 226, 0.8); line-height: 1.45; }
+.howto-stepper { display: flex; align-items: center; justify-content: flex-end; gap: 10px; margin-top: 12px; }
+#howto-count { margin-right: auto; font-family: var(--display); font-weight: 900; letter-spacing: 0.14em; color: var(--amber); }
+.howto-stepper .primary-button, .howto-stepper .secondary-button { min-width: 96px; padding: 8px 14px; }
+.howto-stepper button:disabled { opacity: 0.4; cursor: not-allowed; }
 
 .controls {
   display: grid; grid-template-columns: 1fr 1fr; gap: 8px 14px;
@@ -403,7 +412,17 @@ kbd {
   font-family: var(--display); font-size: 0.76rem; font-weight: 900;
   letter-spacing: 0.18em; color: var(--amber); text-transform: uppercase;
 }
-.settings-list { display: grid; gap: 10px; margin: 16px 0; text-align: left; }
+.settings-tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 14px 0 6px; }
+.settings-tabs button {
+  padding: 9px 4px; border: 1px solid var(--line); border-radius: 8px;
+  background: rgba(0, 0, 0, 0.25); color: rgba(243, 239, 226, 0.72);
+  font-family: var(--display); font-weight: 800; font-size: 0.72rem; letter-spacing: 0.1em; cursor: pointer;
+}
+.settings-tabs button.active { border-color: var(--amber); color: var(--amber); background: rgba(245, 178, 76, 0.14); }
+.settings-pane { display: none; }
+.settings-pane.active { display: grid; gap: 10px; }
+.settings-note { margin: 0; font-size: 0.72rem; color: rgba(243, 239, 226, 0.6); }
+.settings-list { display: grid; gap: 10px; margin: 10px 0 16px; text-align: left; }
 .settings-list label { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 0.8rem; }
 .settings-list input[type="range"] { width: 160px; accent-color: var(--amber); }
 .settings-list select { padding: 5px 8px; border-radius: 6px; background: #1d2822; color: #f3efe2; border: 1px solid var(--line); }
@@ -438,7 +457,8 @@ kbd {
   .controls { grid-template-columns: 1fr; gap: 6px; font-size: 0.72rem; }
   .character-list { grid-template-columns: 1fr 1fr; }
   .perk-cards { grid-template-columns: 1fr; }
-  .howto-cards { grid-template-columns: 1fr; }
+  .howto-page.active { grid-template-columns: 1fr; }
+  .settings-tabs { grid-template-columns: 1fr 1fr; }
   .tutorial-card { top: 108px; right: 10px; }
 }
 

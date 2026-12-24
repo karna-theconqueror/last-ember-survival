@@ -140,6 +140,7 @@
               <button id="menu-howto" class="secondary-button" type="button">HOW TO PLAY</button>
               <button id="menu-settings" class="secondary-button" type="button">SETTINGS</button>
               <button id="menu-credits" class="secondary-button" type="button">CREDITS</button>
+              <button id="quit-button" class="secondary-button hidden" type="button">QUIT</button>
             </div>
           </div>
         </section>
@@ -161,11 +162,24 @@
           <div class="wide-card">
             <p class="eyebrow">FIELD GUIDE</p>
             <h2>HOW TO PLAY</h2>
-            <div class="howto-cards">
-              <div class="howto-card"><strong>1 · SCAVENGE</strong><p>Walk over logs and berry bushes. Wood fills your sack (limit 8); berries restore hunger.</p></div>
-              <div class="howto-card"><strong>2 · FEED THE FIRE</strong><p>Stand near the campfire to add wood. A lit fire burns infected and keeps the night cold away.</p></div>
-              <div class="howto-card"><strong>3 · FIGHT &amp; DODGE</strong><p>Aim with the mouse (or movement on touch), swing your weapon, and dodge wind-up attacks.</p></div>
-              <div class="howto-card"><strong>4 · LEVEL UP</strong><p>Earn XP from kills, resources and survived nights. Pick a perk each time you level up.</p></div>
+            <div id="howto-pages" class="howto-pages">
+              <div class="howto-page active">
+                <div class="howto-art art-scavenge" aria-hidden="true"></div>
+                <div class="howto-copy"><strong>1 · SCAVENGE</strong><p>Walk over logs and berry bushes. Wood fills your sack (limit 8); berries restore hunger and health. Collect resources to earn XP.</p></div>
+              </div>
+              <div class="howto-page">
+                <div class="howto-art art-fire" aria-hidden="true"></div>
+                <div class="howto-copy"><strong>2 · KEEP THE FIRE ALIVE</strong><p>Stand near the campfire to add wood. The fire is solid, burns nearby infected and keeps the night's cold away. Let it go out and the darkness hurts you.</p></div>
+              </div>
+              <div class="howto-page">
+                <div class="howto-art art-fight" aria-hidden="true"></div>
+                <div class="howto-copy"><strong>3 · FIGHT, DODGE &amp; LEVEL UP</strong><p>Watch for attack wind-ups, swing with Click/J, dodge with Space, and pick a perk each time you level up. Night 3 brings the Behemoth boss.</p></div>
+              </div>
+              <div class="howto-stepper">
+                <span id="howto-count">1 / 3</span>
+                <button id="howto-prev" class="secondary-button" type="button">PREV</button>
+                <button id="howto-next" class="primary-button" type="button">NEXT</button>
+              </div>
             </div>
             <div id="howto-controls" class="controls keyboard">
               <div><kbd>W A S D</kbd> Move</div><div><kbd>Mouse</kbd> Aim</div>
@@ -229,26 +243,38 @@
           <div class="overlay-card">
             <p class="eyebrow">PREFERENCES</p>
             <h2>SETTINGS</h2>
+            <div class="settings-tabs" role="tablist">
+              <button type="button" data-tab="gameplay" class="active">GAMEPLAY</button>
+              <button type="button" data-tab="audio">AUDIO</button>
+              <button type="button" data-tab="graphics">GRAPHICS</button>
+              <button type="button" data-tab="accessibility">ACCESSIBILITY</button>
+            </div>
             <div class="settings-list">
-              <div class="settings-group-title">GAMEPLAY</div>
-              <label>Camera angle
-                <select id="setting-camera">
-                  <option value="default">Standard</option>
-                  <option value="close">Close</option>
-                  <option value="high">Tactical</option>
-                  <option value="wide">Wide</option>
-                </select>
-              </label>
-              <label>Screen shake <input id="setting-screen-shake" type="checkbox" checked /></label>
-              <div class="settings-group-title">AUDIO</div>
-              <label>Music <input id="setting-music" type="range" min="0" max="100" value="60" /></label>
-              <label>Effects <input id="setting-sfx" type="range" min="0" max="100" value="80" /></label>
-              <label>Master volume <input id="setting-volume" type="range" min="0" max="100" value="70" /></label>
-              <div class="settings-group-title">GRAPHICS &amp; ACCESSIBILITY</div>
-              <label>Graphics quality
-                <select id="setting-quality"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select>
-              </label>
-              <label>Reduced motion <input id="setting-reduced-motion" type="checkbox" /></label>
+              <div class="settings-pane active" data-pane="gameplay">
+                <label>Camera angle
+                  <select id="setting-camera">
+                    <option value="default">Third Person</option>
+                    <option value="close">Over Shoulder</option>
+                    <option value="high">Tactical</option>
+                    <option value="wide">Wide</option>
+                  </select>
+                </label>
+                <label>Screen shake <input id="setting-screen-shake" type="checkbox" checked /></label>
+              </div>
+              <div class="settings-pane" data-pane="audio">
+                <label>Music <input id="setting-music" type="range" min="0" max="100" value="60" /></label>
+                <label>Effects <input id="setting-sfx" type="range" min="0" max="100" value="80" /></label>
+                <label>Master volume <input id="setting-volume" type="range" min="0" max="100" value="70" /></label>
+              </div>
+              <div class="settings-pane" data-pane="graphics">
+                <label>Graphics quality
+                  <select id="setting-quality"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select>
+                </label>
+              </div>
+              <div class="settings-pane" data-pane="accessibility">
+                <label>Reduced motion <input id="setting-reduced-motion" type="checkbox" /></label>
+                <p class="settings-note">Disables camera shake, flash animations and screen effects.</p>
+              </div>
             </div>
             <div class="controls keyboard">
               <div><kbd>W A S D</kbd> Move</div><div><kbd>Click</kbd> / <kbd>J</kbd> Attack</div>

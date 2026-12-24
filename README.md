@@ -1,8 +1,11 @@
 # Last Ember
 
-A small low-poly 3D wilderness survival game built with TypeScript, Three.js and Vite.
-Scavenge wood and berries by day, hold the campfire against the infected by night,
-and survive three nights (then optionally continue in endless mode).
+A 3D wilderness survival game built with TypeScript, Three.js and Vite, featuring
+CC0 Quaternius rigged GLB characters and 43 shared animations, a third-person
+orbit camera, dense pine forest with cabin/watchtower, and warm firelight with
+smoke, embers and bloom. Scavenge wood and berries by day, hold the campfire
+against the infected by night, and survive three nights (then optionally continue
+in endless mode). See [CREDITS.md](CREDITS.md) for asset sources and licences.
 
 ## Run
 

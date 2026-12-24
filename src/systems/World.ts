@@ -87,6 +87,7 @@ export class World {
     this.createGround(rng);
     this.createForest(rng);
     this.createInnerProps(rng);
+    this.createStructures(rng);
     this.createPerimeter(rng);
 
     scene.add(this.group);
@@ -213,6 +214,20 @@ export class World {
       dctx.fillStyle = `rgba(${shade}, ${shade - 10}, ${shade - 22}, 0.18)`;
       dctx.fillRect(x, y, 2 + rng() * 3, 2 + rng() * 3);
     }
+    // Dirt paths radiating from the campfire to the cabin, watchtower and treeline.
+    dctx.lineCap = 'round';
+    for (const [angle, width] of [[-2.35, 13], [-0.72, 11], [0.85, 9], [2.4, 8]] as const) {
+      dctx.strokeStyle = 'rgba(118, 88, 56, 0.42)';
+      dctx.lineWidth = width;
+      dctx.beginPath();
+      dctx.moveTo(128, 128);
+      const midX = 128 + Math.cos(angle + 0.15) * 65;
+      const midY = 128 + Math.sin(angle + 0.15) * 65;
+      const endX = 128 + Math.cos(angle) * 130;
+      const endY = 128 + Math.sin(angle) * 130;
+      dctx.quadraticCurveTo(midX, midY, endX, endY);
+      dctx.stroke();
+    }
     const dirtTexture = new THREE.CanvasTexture(dirtCanvas);
     dirtTexture.colorSpace = THREE.SRGBColorSpace;
     const dirtGeo = new THREE.CircleGeometry(CONFIG.arenaRadius + 1.5, 48);
@@ -231,7 +246,7 @@ export class World {
   }
 
   private createForest(rng: () => number): void {
-    const treeCount = 150;
+    const treeCount = 260;
     const trunkGeo = new THREE.CylinderGeometry(0.18, 0.3, 2.3, 6);
     const lowerGeo = new THREE.ConeGeometry(1.35, 3.1, 7);
     const upperGeo = new THREE.ConeGeometry(0.95, 2.6, 7);
@@ -352,7 +367,7 @@ export class World {
     }
 
     // Grass tufts, instanced for cheap ground detail
-    const tuftCount = 220;
+    const tuftCount = 900;
     const tuftGeo = new THREE.ConeGeometry(0.11, 0.42, 3);
     const tuftMat = new THREE.MeshStandardMaterial({ color: '#587446', roughness: 0.95, flatShading: true });
     const tufts = new THREE.InstancedMesh(tuftGeo, tuftMat, tuftCount);
@@ -369,6 +384,78 @@ export class World {
     tufts.instanceMatrix.needsUpdate = true;
     this.group.add(tufts);
     this.disposables.push(tuftGeo, tuftMat);
+  }
+
+  private createStructures(rng: () => number): void {
+    const wood = new THREE.MeshStandardMaterial({ color: '#5a4029', roughness: 0.92, flatShading: true });
+    const darkWood = new THREE.MeshStandardMaterial({ color: '#39291c', roughness: 0.94, flatShading: true });
+    const roofMat = new THREE.MeshStandardMaterial({ color: '#2e2b2a', roughness: 0.9, flatShading: true });
+    const glowMat = new THREE.MeshBasicMaterial({ color: '#ffb85c' });
+    this.disposables.push(wood, darkWood, roofMat, glowMat);
+
+    // Wooden cabin at the north-west edge of the clearing.
+    const cabin = new THREE.Group();
+    cabin.position.set(-12.5, 0, -11.5);
+    cabin.rotation.y = 0.45;
+    const walls = new THREE.Mesh(new THREE.BoxGeometry(5, 2.9, 4.2), wood);
+    walls.position.y = 1.45;
+    walls.castShadow = true;
+    walls.receiveShadow = true;
+    cabin.add(walls);
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(3.9, 2.1, 4), roofMat);
+    roof.position.y = 3.85;
+    roof.rotation.y = Math.PI / 4;
+    roof.scale.set(1.1, 1, 0.95);
+    roof.castShadow = true;
+    cabin.add(roof);
+    const door = new THREE.Mesh(new THREE.BoxGeometry(1.1, 2.0, 0.12), darkWood);
+    door.position.set(0, 1.0, 2.12);
+    cabin.add(door);
+    for (const x of [-1.5, 1.5]) {
+      const window = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.7, 0.1), glowMat);
+      window.position.set(x, 1.8, 2.12);
+      cabin.add(window);
+    }
+    const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.6, 1.8, 0.6), darkWood);
+    chimney.position.set(1.2, 4.4, -0.9);
+    cabin.add(chimney);
+    cabin.traverse((o) => { if (o instanceof THREE.Mesh) this.disposables.push(o.geometry); });
+    this.group.add(cabin);
+    this.obstacles.push({ x: cabin.position.x, z: cabin.position.z, radius: 3.2 });
+
+    // Wooden watchtower at the north-east edge.
+    const tower = new THREE.Group();
+    tower.position.set(12.5, 0, -11);
+    tower.rotation.y = -0.35;
+    for (const x of [-1.3, 1.3]) {
+      for (const z of [-1.3, 1.3]) {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.28, 6.2, 0.28), darkWood);
+        leg.position.set(x, 3.1, z);
+        leg.castShadow = true;
+        tower.add(leg);
+        this.disposables.push(leg.geometry);
+      }
+    }
+    const platform = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.3, 3.6), wood);
+    platform.position.y = 6.1;
+    platform.castShadow = true;
+    tower.add(platform);
+    const railing = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.9, 0.16), wood);
+    railing.position.set(0, 6.7, 1.72);
+    tower.add(railing);
+    const towerRoof = new THREE.Mesh(new THREE.ConeGeometry(2.9, 1.6, 4), roofMat);
+    towerRoof.position.y = 7.9;
+    towerRoof.rotation.y = Math.PI / 4;
+    towerRoof.castShadow = true;
+    tower.add(towerRoof);
+    const ladder = new THREE.Mesh(new THREE.BoxGeometry(0.12, 6.1, 0.12), wood);
+    ladder.position.set(0, 3.05, 1.5);
+    ladder.rotation.x = -0.18;
+    tower.add(ladder);
+    tower.traverse((o) => { if (o instanceof THREE.Mesh) this.disposables.push(o.geometry); });
+    this.group.add(tower);
+    this.obstacles.push({ x: tower.position.x, z: tower.position.z, radius: 2.1 });
+    void rng;
   }
 
   private createPerimeter(rng: () => number): void {

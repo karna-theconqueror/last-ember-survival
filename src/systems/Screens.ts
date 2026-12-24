@@ -35,6 +35,7 @@ export class Screens {
   private previous: ScreenName = 'menu';
   private confirmAction: (() => void) | null = null;
   private selectedCharacter: CharacterId = 'scout';
+  private howtoPage = 0;
   private progress: PersistentState;
   private readonly arrowPool: HTMLElement[] = [];
   private readonly proj = new THREE.Vector3();
@@ -90,7 +91,13 @@ export class Screens {
     this.bind('pause-settings', () => { this.previous = 'pause'; this.openSettings(); });
     this.bind('pause-restart', () => this.askConfirm('Restart your run? Best score will be saved.', () => callbacks.onRestart()));
     this.bind('pause-menu', () => this.askConfirm('Return to the main menu? Your run will be lost.', () => callbacks.onMainMenu()));
+    this.bind('howto-prev', () => this.setHowtoPage(this.howtoPage - 1));
+    this.bind('howto-next', () => this.setHowtoPage(this.howtoPage + 1));
     this.bind('settings-back', () => this.show(this.previous));
+    for (const tab of document.querySelectorAll<HTMLButtonElement>('.settings-tabs button')) {
+      tab.addEventListener('click', () => this.setSettingsTab(tab.dataset.tab ?? 'gameplay'));
+    }
+    this.bind('quit-button', () => window.close());
     this.bind('confirm-no', () => this.show(this.previous));
     this.bind('confirm-yes', () => {
       const action = this.confirmAction;
@@ -267,8 +274,30 @@ export class Screens {
     this.showConfirm(message, action);
   }
 
+  private setHowtoPage(page: number): void {
+    this.howtoPage = Math.min(2, Math.max(0, page));
+    const pages = document.querySelectorAll('.howto-page');
+    pages.forEach((node, index) => node.classList.toggle('active', index === this.howtoPage));
+    const count = document.getElementById('howto-count');
+    if (count) count.textContent = `${this.howtoPage + 1} / 3`;
+    const prev = document.getElementById('howto-prev') as HTMLButtonElement | null;
+    const next = document.getElementById('howto-next') as HTMLButtonElement | null;
+    if (prev) prev.disabled = this.howtoPage === 0;
+    if (next) next.textContent = this.howtoPage === 2 ? 'DONE' : 'NEXT';
+  }
+
+  private setSettingsTab(tab: string): void {
+    for (const button of document.querySelectorAll<HTMLButtonElement>('.settings-tabs button')) {
+      button.classList.toggle('active', button.dataset.tab === tab);
+    }
+    for (const pane of document.querySelectorAll<HTMLElement>('.settings-pane')) {
+      pane.classList.toggle('active', pane.dataset.pane === tab);
+    }
+  }
+
   private openSettings(): void {
     this.syncSettings();
+    this.setSettingsTab('gameplay');
     this.show('settings');
   }
 

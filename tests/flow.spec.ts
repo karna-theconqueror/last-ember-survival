@@ -26,9 +26,16 @@ test.describe('screen flow and progression', () => {
 
     await page.locator('#menu-howto').click();
     await expect(page.locator('#howto-tutorial')).toBeVisible();
+    await expect(page.locator('#howto-count')).toHaveText('1 / 3');
+    await page.locator('#howto-next').click();
+    await expect(page.locator('#howto-count')).toHaveText('2 / 3');
+    await page.locator('#howto-next').click();
+    await expect(page.locator('#howto-count')).toHaveText('3 / 3');
     await page.locator('#howto-back').click();
 
     await page.locator('#menu-settings').click();
+    await expect(page.locator('.settings-tabs button')).toHaveCount(4);
+    await page.locator('.settings-tabs button[data-tab="accessibility"]').click();
     await page.locator('#setting-reduced-motion').check();
     await page.locator('#settings-back').click();
     await expect(page.locator('#screen-menu')).toHaveClass(/active/);
