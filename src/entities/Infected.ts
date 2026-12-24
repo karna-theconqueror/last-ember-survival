@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { CharacterAssets, type ClipName } from '../assets/CharacterAssets';
 import { CONFIG, type InfectedKind } from '../game/config';
 import type { CircleObstacle } from './Player';
 
@@ -102,6 +103,12 @@ export class Infected {
   private readonly broad: number;
   private distanceWalked = 0;
   private yaw = 0;
+  private assets: CharacterAssets | null = null;
+  private glbRig: THREE.Group | null = null;
+  private mixer: THREE.AnimationMixer | null = null;
+  private clipCurrent: { name: ClipName | null; action: THREE.AnimationAction | null } = {
+    name: null, action: null,
+  };
 
   constructor(kind: InfectedKind, phaseSeed: number) {
     const spec = ARCHETYPES[kind];
@@ -169,6 +176,36 @@ export class Infected {
     this.group.visible = false;
   }
 
+  attachAssets(assets: CharacterAssets): void {
+    this.assets = assets;
+    if (!assets.ready) return;
+    const tints: Record<InfectedKind, number> = {
+      shambler: 0x7c8a6c, runner: 0xa87a62, brute: 0x5b4d55, boss: 0x6b2530,
+    };
+    const rig = assets.createRig('male', tints[this.kind]);
+    rig.scale.setScalar(1.05);
+    rig.rotation.y = Math.PI;
+    if (this.kind === 'boss') {
+      rig.traverse((object) => {
+        if (object instanceof THREE.Mesh) {
+          const materials = Array.isArray(object.material) ? object.material : [object.material];
+          for (const mat of materials) {
+            if (mat instanceof THREE.MeshStandardMaterial) {
+              mat.emissive.set('#9e1018');
+              mat.emissiveIntensity = 0.55;
+            }
+          }
+        }
+      });
+    }
+    this.group.add(rig);
+    this.glbRig = rig;
+    this.lower.visible = false;
+    this.upper.visible = false;
+    this.mixer = new THREE.AnimationMixer(rig);
+    this.clipCurrent = { name: null, action: null };
+  }
+
   spawn(
     x: number,
     z: number,
@@ -199,6 +236,8 @@ export class Infected {
     this.group.position.set(x, 0, z);
     this.group.rotation.set(0, 0, 0);
     this.group.scale.setScalar(this.scale * 0.15);
+    this.mixer?.stopAllAction();
+    this.clipCurrent = { name: null, action: null };
     this.group.visible = true;
     this.clothMaterial.emissive.set('#000000');
     this.skinMaterial.emissive.set('#000000');
@@ -252,8 +291,11 @@ export class Infected {
     burnedByFire: boolean,
   ): void {
     const pos = this.group.position;
+    this.mixer?.update(delta);
 
     if (this.dying) {
+      if (this.assets && this.mixer) this.assets.play(this.mixer, this.clipCurrent, 'death', { loop: false, reverse: true, fade: 0.12 });
+      if (this.kind === 'boss' && this.glbRig) this.pulseBossCracks(elapsed);
       this.deathTimer = Math.max(0, this.deathTimer - delta);
       pos.addScaledVector(this.knockback, delta);
       this.knockback.multiplyScalar(Math.max(0, 1 - delta * 7));
@@ -389,6 +431,30 @@ export class Infected {
       this.clothMaterial.emissive.set('#000000');
       this.skinMaterial.emissive.set('#000000');
     }
+
+    if (this.assets && this.mixer) {
+      const clip: ClipName = this.windupTimer > 0 || this.slamWindupTimer > 0
+        ? 'zombieAttack'
+        : moved > 0.001 ? 'zombieWalk' : 'zombieIdle';
+      this.assets.play(this.mixer, this.clipCurrent, clip, {
+        fade: clip === 'zombieAttack' ? 0.1 : 0.25,
+        timeScale: this.kind === 'runner' ? 1.45 : this.kind === 'boss' ? 0.7 : 1,
+      });
+      if (this.kind === 'boss') this.pulseBossCracks(elapsed);
+    }
+  }
+
+  private pulseBossCracks(elapsed: number): void {
+    if (!this.glbRig) return;
+    const pulse = 0.35 + Math.sin(elapsed * 5) * 0.25 + (this.slamWindupTimer > 0 ? 0.6 : 0);
+    this.glbRig.traverse((object) => {
+      if (object instanceof THREE.Mesh) {
+        const materials = Array.isArray(object.material) ? object.material : [object.material];
+        for (const mat of materials) {
+          if (mat instanceof THREE.MeshStandardMaterial) mat.emissiveIntensity = pulse;
+        }
+      }
+    });
   }
 
   dispose(): void {

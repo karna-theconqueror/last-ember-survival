@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { CharacterAssets, type ClipName, type RigKind } from '../assets/CharacterAssets';
 import { CONFIG } from '../game/config';
 import type { CharacterId, PerkStacks } from '../game/progression';
 import type { InputController } from '../core/InputController';
@@ -59,6 +60,12 @@ export class Player {
   private readonly batGroup = new THREE.Group();
   private readonly axeGroup = new THREE.Group();
   private readonly bowGroup = new THREE.Group();
+  private assets: CharacterAssets | null = null;
+  private glbRig: THREE.Group | null = null;
+  private mixer: THREE.AnimationMixer | null = null;
+  private clipCurrent: { name: ClipName | null; action: THREE.AnimationAction | null } = {
+    name: null, action: null,
+  };
 
   private distanceWalked = 0;
   private stridePhase = 0;
@@ -206,6 +213,39 @@ export class Player {
     this.group.add(disc);
   }
 
+  attachAssets(assets: CharacterAssets): void {
+    this.assets = assets;
+    if (assets.ready) this.rebuildGlbRig();
+  }
+
+  private rebuildGlbRig(): void {
+    if (!this.assets?.ready) return;
+    if (this.glbRig) this.group.remove(this.glbRig);
+    const kind: RigKind = this.character === 'medic' || this.character === 'scout' ? 'female' : 'male';
+    const tints: Record<CharacterId, number> = {
+      scout: 0xd8c49e,
+      lumberjack: 0xc07a5c,
+      medic: 0xf3f3e2,
+      hunter: 0x8fb08a,
+    };
+    const rig = this.assets.createRig(kind, tints[this.character]);
+    rig.scale.setScalar(1.05);
+    rig.rotation.y = Math.PI; // Quaternius rigs face -Z by default; game forward is +Z.
+    const weapon = this.character === 'lumberjack' ? this.axeGroup
+      : this.character === 'hunter' ? this.bowGroup : this.batGroup;
+    if (weapon.parent) weapon.parent.remove(weapon);
+    const hand = this.assets.getHandBone(rig, 'r');
+    (hand ?? rig).add(weapon);
+    weapon.position.set(0, -0.06, 0.05);
+    weapon.rotation.set(0, 0, 0);
+    weapon.scale.setScalar(0.8);
+    this.group.add(rig);
+    this.glbRig = rig;
+    this.mixer = new THREE.AnimationMixer(rig);
+    this.clipCurrent = { name: null, action: null };
+    this.bodyRoot.visible = false; // Hide procedural fallback while real GLB is active.
+  }
+
   configure(character: CharacterId, perks: PerkStacks): void {
     this.character = character;
     const spec = CONFIG.characters[character];
@@ -235,6 +275,7 @@ export class Player {
     this.batGroup.visible = character === 'scout' || character === 'medic';
     this.axeGroup.visible = character === 'lumberjack';
     this.bowGroup.visible = character === 'hunter';
+    if (this.assets?.ready) this.rebuildGlbRig();
   }
 
   reset(): void {
@@ -247,8 +288,8 @@ export class Player {
     this.wood = 0;
     this.berries = 0;
     this.velocity.set(0, 0, 0);
-    this.facing.set(0, 1);
-    this.group.position.set(0, 0, 3.2);
+    this.facing.set(0, -1);
+    this.group.position.set(1.4, 0, 3.6);
     this.yaw = Math.PI;
     this.group.rotation.set(0, this.yaw, 0);
     this.dashTimer = 0;
@@ -268,7 +309,7 @@ export class Player {
     this.pickupTimer = 0;
     this.hurtTimer = 0;
     this.deathTimer = 0;
-    this.bodyRoot.visible = true;
+    this.bodyRoot.visible = !this.glbRig;
     this.bodyRoot.position.set(0, 0, 0);
     this.bodyRoot.rotation.set(0, 0, 0);
     this.torsoPivot.rotation.set(0, 0, 0);
@@ -363,9 +404,11 @@ export class Player {
     this.pickupTimer = Math.max(0, this.pickupTimer - delta);
     this.hurtTimer = Math.max(0, this.hurtTimer - delta);
 
+    this.mixer?.update(delta);
     if (this.dead) {
       this.velocity.multiplyScalar(Math.max(0, 1 - delta * 10));
       this.animateDeath(delta);
+      this.playGlbClip('death', { loop: false, reverse: true, fade: 0.15 });
       return;
     }
 
@@ -432,6 +475,28 @@ export class Player {
     this.isMoving = this.velocity.lengthSq() > 0.4;
     this.animateLocomotion(delta, elapsed, wantsSprint);
     this.animateActions(elapsed);
+    this.updateGlbClip(wantsSprint);
+  }
+
+  private playGlbClip(name: ClipName, options: { fade?: number; loop?: boolean; timeScale?: number; reverse?: boolean } = {}): void {
+    if (!this.assets || !this.mixer) return;
+    this.assets.play(this.mixer, this.clipCurrent, name, options);
+  }
+
+  private updateGlbClip(sprinting: boolean): void {
+    if (!this.assets || !this.mixer) return;
+    if (this.dashTimer > 0) this.playGlbClip('dodge', { fade: 0.12, timeScale: 1.6 });
+    else if (this.hurtTimer > 0) this.playGlbClip('hurt', { fade: 0.1, loop: false });
+    else if (this.eatTimer > 0) this.playGlbClip('eat', { fade: 0.15 });
+    else if (this.swingTimer > 0) {
+      const weaponClip: ClipName = this.character === 'lumberjack' ? 'axe'
+        : this.character === 'hunter' ? 'bow' : 'attack';
+      this.playGlbClip(weaponClip, { fade: 0.06, loop: false, timeScale: 2.2 });
+    } else if (this.isMoving) {
+      this.playGlbClip(sprinting ? 'run' : 'walk', {
+        fade: 0.2, timeScale: sprinting ? 1.6 : 1.0,
+      });
+    } else this.playGlbClip('idle', { fade: 0.25 });
   }
 
   private animateLocomotion(delta: number, elapsed: number, sprinting: boolean): void {
@@ -529,7 +594,7 @@ export class Player {
     this.rightArm.rotation.x += hurt * 0.5;
 
     const flash = this.hurtFlash > 0 && Math.floor(elapsed * 22) % 2 === 0;
-    this.bodyRoot.visible = !flash;
+    if (!this.glbRig) this.bodyRoot.visible = !flash;
   }
 
   private animateDeath(delta: number): void {

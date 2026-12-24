@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { CharacterAssets } from '../assets/CharacterAssets';
 import { InputController } from '../core/InputController';
 import { Loop } from '../core/Loop';
 import { createRenderer, resizeRenderer } from '../core/Renderer';
@@ -37,7 +38,8 @@ type Arrow = {
 export class Game {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
-  private readonly camera = new THREE.PerspectiveCamera(50, 1, 0.1, 120);
+  private readonly camera = new THREE.PerspectiveCamera(CONFIG.camera.fov, 1, 0.1, 140);
+  private readonly assets = new CharacterAssets();
   private readonly input: InputController;
   private readonly world: World;
   private readonly campfire = new Campfire();
@@ -138,6 +140,11 @@ export class Game {
       this.infected.push(enemy);
       this.scene.add(enemy.group);
     }
+    void this.assets.load().then(() => {
+      this.player.attachAssets(this.assets);
+      this.previewPlayer.attachAssets(this.assets);
+      for (const enemy of this.infected) enemy.attachAssets(this.assets);
+    });
     this.createResources();
 
     this.hud = new Hud({
@@ -256,9 +263,11 @@ export class Game {
     const screen = this.screens.activeScreen;
     if (screen === 'loading') {
       this.loadingTimer += delta;
-      this.screens.setLoadingProgress(this.loadingTimer / 0.85);
+      const assetsDone = this.assets.ready || Boolean(this.assets.error) || this.loadingTimer > 8;
+      this.screens.setLoadingProgress(Math.min(0.95, this.loadingTimer / 1.2) * (assetsDone ? 1 : 0.85));
       this.campfire.update(delta * 0.4, elapsed, false, false);
-      if (this.loadingTimer >= 0.85) {
+      if (this.loadingTimer >= 0.9 && assetsDone) {
+        if (this.assets.error) console.warn('[Last Ember] Character GLBs unavailable:', this.assets.error);
         if (!this.progress.introSeen && !this.pausedForScreenshot) this.startIntro();
         else this.showMenu();
       }
@@ -1141,6 +1150,7 @@ export class Game {
       this.scene.remove(slot.group);
       slot.dispose();
       const replacement = new Infected(kind, index * 1.7);
+      if (this.assets.ready) replacement.attachAssets(this.assets);
       this.infected[index] = replacement;
       this.scene.add(replacement.group);
       replacement.spawn(x, z, scaling);
