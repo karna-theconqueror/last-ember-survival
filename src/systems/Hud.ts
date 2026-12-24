@@ -24,6 +24,11 @@ export type HudState = {
   abilityCooldownMax: number;
   arrows: number;
   endless: boolean;
+  bossActive: boolean;
+  bossHp: number;
+  bossMaxHp: number;
+  characterName: string;
+  objective: string;
 };
 
 export class Hud {
@@ -48,6 +53,7 @@ export class Hud {
       'night-vignette', 'mute-button', 'pause-button', 'restart-button', 'camera-button',
       'volume-slider', 'level-value', 'xp-fill', 'xp-value',
       'ability-label', 'ability-value', 'arrow-row', 'arrows-value',
+      'boss-bar', 'boss-name', 'boss-hp-fill', 'avatar-mark', 'character-name', 'objective-list',
       'hud', 'vitals', 'touch-controls',
     ];
     for (const id of ids) {
@@ -116,6 +122,14 @@ export class Hud {
       : 'READY';
     this.el['arrow-row'].classList.toggle('hidden', state.arrows < 0);
     if (state.arrows >= 0) this.el['arrows-value'].textContent = String(state.arrows);
+
+    this.el['boss-bar'].classList.toggle('hidden', !state.bossActive);
+    if (state.bossActive) {
+      this.el['boss-hp-fill'].style.width = `${Math.max(0, Math.min(100, (state.bossHp / Math.max(1, state.bossMaxHp)) * 100))}%`;
+    }
+    this.el['character-name'].textContent = state.characterName;
+    this.el['avatar-mark'].textContent = state.characterName.charAt(0);
+    this.el['objective-list'].textContent = state.objective;
 
     const toast = this.pickToast(state);
     if (toast !== this.lastToast) {

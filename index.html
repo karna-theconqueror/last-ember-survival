@@ -34,6 +34,11 @@
           </div>
         </div>
 
+        <div id="boss-bar" class="boss-bar hidden">
+          <span id="boss-name">THE BEHEMOTH</span>
+          <div class="boss-track"><div id="boss-hp-fill"></div></div>
+        </div>
+
         <div class="hud-right">
           <div id="score-panel" class="panel compact">
             <div class="stat"><span>SCORE</span><strong id="score-value">0</strong></div>
@@ -51,6 +56,13 @@
       </section>
 
       <section id="vitals" class="hidden" aria-label="Survivor vitals">
+        <div class="vitals-head">
+          <div class="avatar" aria-hidden="true"><span id="avatar-mark">S</span></div>
+          <div class="vitals-title">
+            <strong id="character-name">SCOUT</strong>
+            <span id="objective-list">Collect wood &amp; berries</span>
+          </div>
+        </div>
         <div class="bar-row">
           <span class="bar-label">HEALTH</span>
           <div class="bar-track"><div id="health-fill" class="bar-fill health"></div></div>
@@ -86,6 +98,7 @@
       <div id="status-line" role="status">Gather wood and berries before nightfall</div>
       <div id="tutorial-card" class="tutorial-card hidden">
         <strong id="tutorial-title">TUTORIAL</strong>
+        <span id="tutorial-count">1 / 6</span>
         <span id="tutorial-step">Move with WASD</span>
         <button id="tutorial-skip" type="button">SKIP</button>
       </div>
@@ -217,12 +230,7 @@
             <p class="eyebrow">PREFERENCES</p>
             <h2>SETTINGS</h2>
             <div class="settings-list">
-              <label>Music <input id="setting-music" type="range" min="0" max="100" value="60" /></label>
-              <label>Effects <input id="setting-sfx" type="range" min="0" max="100" value="80" /></label>
-              <label>Master volume <input id="setting-volume" type="range" min="0" max="100" value="70" /></label>
-              <label>Graphics quality
-                <select id="setting-quality"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select>
-              </label>
+              <div class="settings-group-title">GAMEPLAY</div>
               <label>Camera angle
                 <select id="setting-camera">
                   <option value="default">Standard</option>
@@ -231,8 +239,16 @@
                   <option value="wide">Wide</option>
                 </select>
               </label>
-              <label>Reduced motion <input id="setting-reduced-motion" type="checkbox" /></label>
               <label>Screen shake <input id="setting-screen-shake" type="checkbox" checked /></label>
+              <div class="settings-group-title">AUDIO</div>
+              <label>Music <input id="setting-music" type="range" min="0" max="100" value="60" /></label>
+              <label>Effects <input id="setting-sfx" type="range" min="0" max="100" value="80" /></label>
+              <label>Master volume <input id="setting-volume" type="range" min="0" max="100" value="70" /></label>
+              <div class="settings-group-title">GRAPHICS &amp; ACCESSIBILITY</div>
+              <label>Graphics quality
+                <select id="setting-quality"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select>
+              </label>
+              <label>Reduced motion <input id="setting-reduced-motion" type="checkbox" /></label>
             </div>
             <div class="controls keyboard">
               <div><kbd>W A S D</kbd> Move</div><div><kbd>Click</kbd> / <kbd>J</kbd> Attack</div>
@@ -273,8 +289,8 @@
         <section id="screen-victory" class="screen">
           <div class="overlay-card">
             <p class="eyebrow">DAWN HOLDS</p>
-            <h1>VICTORY</h1>
-            <p class="subtitle">You kept the last ember alive through three nights.</p>
+            <h1>YOU SURVIVED!</h1>
+            <p class="subtitle">3 / 3 Nights · You kept the last ember alive.</p>
             <div id="victory-stats" class="summary-stats"></div>
             <div id="victory-unlocks" class="unlocks hidden"></div>
             <div class="menu-buttons">

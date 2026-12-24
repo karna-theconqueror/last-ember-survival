@@ -394,6 +394,9 @@ export class Game {
     this.hud.setGameplayActive(false);
     this.audio.setQuiet(true);
     this.cameraRig.snapTo(this.player.group.position);
+    // Dramatic low menu framing over the survivor and campfire (gameplay angles stay unchanged).
+    this.camera.position.set(-5.5, 4.2, 7.5);
+    this.camera.lookAt(0, 1.1, 0.8);
   }
 
   private selectPreview(id: CharacterId): void {
@@ -416,7 +419,7 @@ export class Game {
     this.tutorialActive = withTutorial;
     this.tutorialStep = 0;
     this.tutorialStartDistance = 0;
-    this.screens.setTutorialVisible(withTutorial, this.tutorialStepText());
+    this.screens.setTutorialVisible(withTutorial, this.tutorialStepText(), this.tutorialStep + 1);
     this.screens.show('none');
     this.hud.setGameplayActive(true);
     this.audio.setQuiet(false);
@@ -1179,7 +1182,7 @@ export class Game {
   private advanceTutorial(): void {
     this.tutorialStep += 1;
     if (this.tutorialStep >= 6) this.finishTutorial();
-    else this.screens.setTutorialVisible(true, this.tutorialStepText());
+    else this.screens.setTutorialVisible(true, this.tutorialStepText(), this.tutorialStep + 1);
   }
 
   private finishTutorial(): void {
@@ -1320,6 +1323,12 @@ export class Game {
 
   private buildHudState() {
     const cooldownMax = CONFIG.player.dashCooldown * this.player.dodgeCooldownMultiplier;
+    const boss = this.infected.find((enemy) => enemy.alive && enemy.kind === 'boss');
+    const objective = this.player.hunger <= 0 ? 'Starving — eat berries'
+      : this.campfire.fuel <= 0 ? 'Relight the campfire'
+        : this.campfire.fuel < 30 && this.player.wood > 0 ? 'Feed wood to the fire'
+          : this.phase === 'night' ? (boss ? 'Defeat the Behemoth' : `Survive night ${this.day}`)
+            : 'Collect wood & berries';
     return {
       phase: this.phase,
       day: this.day,
@@ -1344,6 +1353,11 @@ export class Game {
       abilityCooldownMax: this.player.character === 'hunter' ? CONFIG.attack.cooldown : cooldownMax,
       arrows: this.player.character === 'hunter' ? this.player.arrows : -1,
       endless: this.endless,
+      bossActive: Boolean(boss),
+      bossHp: boss?.hp ?? 0,
+      bossMaxHp: boss?.maxHp ?? 1,
+      characterName: CONFIG.characters[this.player.character].name,
+      objective,
     };
   }
 

@@ -71,13 +71,15 @@ test.describe('Hunter bow controls', () => {
 
     // A sustained burst of rapid taps is limited by cooldown, never one arrow per tap.
     const beforeBurst = (await bowDiag(page)).arrows;
+    const burstStart = Date.now();
     for (let i = 0; i < 10; i += 1) {
       await page.keyboard.press('KeyJ');
       await page.waitForTimeout(35);
     }
+    const burstElapsed = (Date.now() - burstStart) / 1000;
     const burstFired = beforeBurst - (await bowDiag(page)).arrows;
     expect(burstFired).toBeGreaterThanOrEqual(1);
-    expect(burstFired).toBeLessThanOrEqual(3);
+    expect(burstFired).toBeLessThanOrEqual(Math.floor(burstElapsed / 0.42) + 1);
   });
 
   test('holding J/F draws and releasing fires a charged arrow', async ({ page }, testInfo) => {

@@ -57,7 +57,7 @@ export class Screens {
       'levelup-level', 'perk-cards', 'summary-eyebrow', 'summary-title', 'summary-stats',
       'gameover-title', 'gameover-subtitle', 'gameover-stats', 'gameover-unlocks',
       'victory-stats', 'victory-unlocks', 'confirm-text', 'offscreen-arrows',
-      'tutorial-card', 'tutorial-title', 'tutorial-step',
+      'tutorial-card', 'tutorial-title', 'tutorial-step', 'tutorial-count',
       'setting-music', 'setting-sfx', 'setting-volume', 'setting-quality',
       'setting-camera', 'setting-reduced-motion', 'setting-screen-shake',
     ];
@@ -161,7 +161,7 @@ export class Screens {
       const unlocked = characterUnlocked(id, this.progress);
       const button = document.createElement('button');
       button.type = 'button';
-      button.className = `character-option${id === this.selectedCharacter ? ' selected' : ''}${unlocked ? '' : ' locked'}`;
+      button.className = `character-option char-${id}${id === this.selectedCharacter ? ' selected' : ''}${unlocked ? '' : ' locked'}`;
       button.textContent = unlocked ? CONFIG.characters[id].name : `${CONFIG.characters[id].name} 🔒`;
       button.disabled = !unlocked;
       button.addEventListener('click', () => {
@@ -186,7 +186,7 @@ export class Screens {
     for (const perk of choices) {
       const button = document.createElement('button');
       button.type = 'button';
-      button.className = 'perk-card';
+      button.className = `perk-card perk-${perk}`;
       const label = PERK_LABELS[perk];
       button.innerHTML = `<strong>${label.title}</strong><span>${label.detail}</span><small>Stack ${stacks[perk] + 1}/${CONFIG.progression.perkMaxStacks}</small>`;
       button.addEventListener('click', () => this.callbacks.onPerkChosen(perk));
@@ -224,9 +224,10 @@ export class Screens {
     this.show('victory');
   }
 
-  setTutorialVisible(visible: boolean, step?: string): void {
+  setTutorialVisible(visible: boolean, step?: string, index = 1): void {
     this.el['tutorial-card'].classList.toggle('hidden', !visible);
     if (step) this.el['tutorial-step'].textContent = step;
+    this.el['tutorial-count'].textContent = `${Math.min(6, Math.max(1, index))} / 6`;
   }
 
   updateOffscreenArrows(camera: THREE.Camera, positions: THREE.Vector3[]): void {
