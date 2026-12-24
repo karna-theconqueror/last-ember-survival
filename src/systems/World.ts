@@ -119,23 +119,38 @@ export class World {
     this.sun.castShadow = quality !== 'low';
   }
 
-  /** Fade inner trees that occlude the player or infected from the camera. */
+  /** Fade trees that sit between the camera and the player (or infected). */
   updateOcclusion(camera: THREE.Camera, targets: THREE.Vector3[], delta: number): void {
+    const camX = camera.position.x;
+    const camZ = camera.position.z;
     for (const tree of this.innerTrees) {
       this.treePoint.set(tree.x, 2.8 * tree.scale, tree.z);
+      const treeDist = Math.hypot(tree.x - camX, tree.z - camZ);
       const treeNdc = this.treePoint.clone().project(camera);
-      const treeDist = this.treePoint.distanceTo(camera.position);
       let occludes = false;
       for (const target of targets) {
+        const targetDist = Math.hypot(target.x - camX, target.z - camZ);
+        if (targetDist <= treeDist) continue;
+        // Segment distance in XZ from the tree to the camera->target line.
+        const vx = target.x - camX;
+        const vz = target.z - camZ;
+        const len2 = vx * vx + vz * vz;
+        const t = len2 > 0.001 ? THREE.MathUtils.clamp(((tree.x - camX) * vx + (tree.z - camZ) * vz) / len2, 0, 1) : 0;
+        const px = camX + vx * t;
+        const pz = camZ + vz * t;
+        const segmentDist = Math.hypot(tree.x - px, tree.z - pz);
+        if (segmentDist < 2.4 + tree.scale) {
+          occludes = true;
+          break;
+        }
         this.targetPoint.copy(target).setY(1.1).project(camera);
-        if (target.distanceTo(camera.position) <= treeDist) continue;
-        if (Math.hypot(treeNdc.x - this.targetPoint.x, treeNdc.y - this.targetPoint.y) < 0.16) {
+        if (Math.hypot(treeNdc.x - this.targetPoint.x, treeNdc.y - this.targetPoint.y) < 0.14) {
           occludes = true;
           break;
         }
       }
-      const goal = occludes ? 0.22 : 1;
-      tree.opacity += (goal - tree.opacity) * (1 - Math.exp(-9 * delta));
+      const goal = occludes ? 0.14 : 1;
+      tree.opacity += (goal - tree.opacity) * (1 - Math.exp(-11 * delta));
       const opacity = tree.opacity;
       for (const material of [tree.trunkMat, tree.canopyMat]) {
         material.opacity = opacity;

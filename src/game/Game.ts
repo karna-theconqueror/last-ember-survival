@@ -283,6 +283,7 @@ export class Game {
 
     if (screen === 'characters') {
       this.previewPlayer.group.rotation.y += delta * 0.6;
+      this.previewPlayer.updatePreview(delta);
       this.campfire.update(delta * 0.35, elapsed, false, false);
       this.publishDiagnostics();
       return;
@@ -1406,6 +1407,7 @@ export class Game {
       xp: this.xp,
       xpNeeded: xpForLevel(this.level),
       character: this.player.character,
+      characterModel: this.player.characterModel,
       cameraAngle: this.progress.cameraAngle,
       cameraFov: this.camera.fov,
       cameraOffset: this.cameraRig.getOffset(),

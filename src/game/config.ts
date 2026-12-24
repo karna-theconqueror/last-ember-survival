@@ -44,6 +44,14 @@ export const CONFIG = {
     deathDuration: 0.7,
     infectedSpawnDuration: 0.65,
     infectedDeathDuration: 0.75,
+    walkRefSpeed: 3.6,
+    runRefSpeed: 9.4,
+  },
+
+  weaponGrips: {
+    bat: { position: [0.03, -0.08, 0.02], rotation: [-1.25, 0, -0.35], scale: 0.7 },
+    axe: { position: [0.04, -0.08, 0.02], rotation: [-1.3, 0, -0.4], scale: 0.7 },
+    bow: { position: [0.02, -0.08, 0.06], rotation: [-0.5, 0.4, 0.1], scale: 0.85 },
   },
 
   attack: {

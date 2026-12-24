@@ -179,10 +179,13 @@ export class Infected {
   attachAssets(assets: CharacterAssets): void {
     this.assets = assets;
     if (!assets.ready) return;
-    const tints: Record<InfectedKind, number> = {
-      shambler: 0x7c8a6c, runner: 0xa87a62, brute: 0x5b4d55, boss: 0x6b2530,
+    const models: Record<InfectedKind, 'malePeasant' | 'femalePeasant' | 'maleRanger'> = {
+      shambler: 'malePeasant', runner: 'femalePeasant', brute: 'maleRanger', boss: 'maleRanger',
     };
-    const rig = assets.createRig('male', tints[this.kind]);
+    const tints: Record<InfectedKind, number> = {
+      shambler: 0x9aa884, runner: 0xc49a80, brute: 0x7b7078, boss: 0x8c2b35,
+    };
+    const rig = assets.createRig(models[this.kind], tints[this.kind]);
     rig.scale.setScalar(1.05);
     rig.rotation.y = Math.PI;
     if (this.kind === 'boss') {
@@ -438,7 +441,8 @@ export class Infected {
         : moved > 0.001 ? 'zombieWalk' : 'zombieIdle';
       this.assets.play(this.mixer, this.clipCurrent, clip, {
         fade: clip === 'zombieAttack' ? 0.1 : 0.25,
-        timeScale: this.kind === 'runner' ? 1.45 : this.kind === 'boss' ? 0.7 : 1,
+        speed: moved > 0.001 ? moved / Math.max(0.001, delta) : undefined,
+        refSpeed: this.kind === 'boss' ? 1.3 : this.speed,
       });
       if (this.kind === 'boss') this.pulseBossCracks(elapsed);
     }

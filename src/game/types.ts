@@ -20,6 +20,7 @@ export type GameDiagnostics = {
   xp: number;
   xpNeeded: number;
   character: CharacterId;
+  characterModel: string;
   cameraAngle: CameraAngleId;
   cameraFov: number;
   cameraOffset: [number, number, number];

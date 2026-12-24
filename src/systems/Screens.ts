@@ -169,7 +169,9 @@ export class Screens {
       const button = document.createElement('button');
       button.type = 'button';
       button.className = `character-option char-${id}${id === this.selectedCharacter ? ' selected' : ''}${unlocked ? '' : ' locked'}`;
-      button.textContent = unlocked ? CONFIG.characters[id].name : `${CONFIG.characters[id].name} 🔒`;
+      const base = import.meta.env.BASE_URL;
+      const name = CONFIG.characters[id].name;
+      button.innerHTML = `<img class="portrait" src="${base}assets/portraits/${id}.png" alt="${name}" /><span class="char-name">${name}${unlocked ? '' : ' 🔒'}</span>`;
       button.disabled = !unlocked;
       button.addEventListener('click', () => {
         this.selectedCharacter = id;

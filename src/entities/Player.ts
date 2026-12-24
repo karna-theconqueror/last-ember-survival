@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CharacterAssets, type ClipName, type RigKind } from '../assets/CharacterAssets';
+import { CharacterAssets, type ClipName, type RigModel } from '../assets/CharacterAssets';
 import { CONFIG } from '../game/config';
 import type { CharacterId, PerkStacks } from '../game/progression';
 import type { InputController } from '../core/InputController';
@@ -57,6 +57,7 @@ export class Player {
   private readonly jacketMat: THREE.MeshStandardMaterial;
   private readonly hatMat: THREE.MeshStandardMaterial;
   private readonly packMat: THREE.MeshStandardMaterial;
+  characterModel: RigModel | 'procedural' = 'procedural';
   private readonly batGroup = new THREE.Group();
   private readonly axeGroup = new THREE.Group();
   private readonly bowGroup = new THREE.Group();
@@ -221,29 +222,43 @@ export class Player {
   private rebuildGlbRig(): void {
     if (!this.assets?.ready) return;
     if (this.glbRig) this.group.remove(this.glbRig);
-    const kind: RigKind = this.character === 'medic' || this.character === 'scout' ? 'female' : 'male';
-    const tints: Record<CharacterId, number> = {
-      scout: 0xd8c49e,
-      lumberjack: 0xc07a5c,
-      medic: 0xf3f3e2,
-      hunter: 0x8fb08a,
+    const models: Record<CharacterId, RigModel> = {
+      scout: 'maleRanger',
+      lumberjack: 'malePeasant',
+      medic: 'femalePeasant',
+      hunter: 'femaleRanger',
     };
-    const rig = this.assets.createRig(kind, tints[this.character]);
+    const tints: Record<CharacterId, number> = {
+      scout: 0xfff0dc,
+      lumberjack: 0xf0c8a8,
+      medic: 0xf6f6ff,
+      hunter: 0xd6e8d0,
+    };
+    this.characterModel = models[this.character];
+    const rig = this.assets.createRig(models[this.character], tints[this.character]);
     rig.scale.setScalar(1.05);
     rig.rotation.y = Math.PI; // Quaternius rigs face -Z by default; game forward is +Z.
-    const weapon = this.character === 'lumberjack' ? this.axeGroup
-      : this.character === 'hunter' ? this.bowGroup : this.batGroup;
+    const weaponKey: keyof typeof CONFIG.weaponGrips = this.character === 'lumberjack' ? 'axe'
+      : this.character === 'hunter' ? 'bow' : 'bat';
+    const weapon = weaponKey === 'axe' ? this.axeGroup : weaponKey === 'bow' ? this.bowGroup : this.batGroup;
     if (weapon.parent) weapon.parent.remove(weapon);
     const hand = this.assets.getHandBone(rig, 'r');
     (hand ?? rig).add(weapon);
-    weapon.position.set(0, -0.06, 0.05);
-    weapon.rotation.set(0, 0, 0);
-    weapon.scale.setScalar(0.8);
+    const grip = CONFIG.weaponGrips[weaponKey];
+    weapon.position.set(grip.position[0], grip.position[1], grip.position[2]);
+    weapon.rotation.set(grip.rotation[0], grip.rotation[1], grip.rotation[2]);
+    weapon.scale.setScalar(grip.scale);
     this.group.add(rig);
     this.glbRig = rig;
     this.mixer = new THREE.AnimationMixer(rig);
     this.clipCurrent = { name: null, action: null };
     this.bodyRoot.visible = false; // Hide procedural fallback while real GLB is active.
+  }
+
+  /** Character Select preview: keep the Idle animation playing each frame. */
+  updatePreview(delta: number): void {
+    this.mixer?.update(delta);
+    if (this.assets && this.mixer) this.assets.play(this.mixer, this.clipCurrent, 'idle', { fade: 0.25 });
   }
 
   configure(character: CharacterId, perks: PerkStacks): void {
@@ -478,7 +493,7 @@ export class Player {
     this.updateGlbClip(wantsSprint);
   }
 
-  private playGlbClip(name: ClipName, options: { fade?: number; loop?: boolean; timeScale?: number; reverse?: boolean } = {}): void {
+  private playGlbClip(name: ClipName, options: { fade?: number; loop?: boolean; timeScale?: number; reverse?: boolean; speed?: number; refSpeed?: number } = {}): void {
     if (!this.assets || !this.mixer) return;
     this.assets.play(this.mixer, this.clipCurrent, name, options);
   }
@@ -494,7 +509,9 @@ export class Player {
       this.playGlbClip(weaponClip, { fade: 0.06, loop: false, timeScale: 2.2 });
     } else if (this.isMoving) {
       this.playGlbClip(sprinting ? 'run' : 'walk', {
-        fade: 0.2, timeScale: sprinting ? 1.6 : 1.0,
+        fade: 0.2,
+        speed: this.velocity.length(),
+        refSpeed: sprinting ? CONFIG.animation.runRefSpeed : CONFIG.animation.walkRefSpeed,
       });
     } else this.playGlbClip('idle', { fade: 0.25 });
   }
