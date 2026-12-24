@@ -64,6 +64,9 @@ export class Player {
   private assets: CharacterAssets | null = null;
   private glbRig: THREE.Group | null = null;
   private mixer: THREE.AnimationMixer | null = null;
+  private readonly locomotionPivot = new THREE.Group();
+  private animSpeed = 0;
+  private sprintingClip = false;
   private clipCurrent: { name: ClipName | null; action: THREE.AnimationAction | null } = {
     name: null, action: null,
   };
@@ -221,7 +224,7 @@ export class Player {
 
   private rebuildGlbRig(): void {
     if (!this.assets?.ready) return;
-    if (this.glbRig) this.group.remove(this.glbRig);
+    if (this.glbRig) this.locomotionPivot.remove(this.glbRig);
     const models: Record<CharacterId, RigModel> = {
       scout: 'maleRanger',
       lumberjack: 'malePeasant',
@@ -248,7 +251,9 @@ export class Player {
     weapon.position.set(grip.position[0], grip.position[1], grip.position[2]);
     weapon.rotation.set(grip.rotation[0], grip.rotation[1], grip.rotation[2]);
     weapon.scale.setScalar(grip.scale);
-    this.group.add(rig);
+    this.locomotionPivot.rotation.set(0, 0, 0);
+    this.locomotionPivot.add(rig);
+    this.group.add(this.locomotionPivot);
     this.glbRig = rig;
     this.mixer = new THREE.AnimationMixer(rig);
     this.clipCurrent = { name: null, action: null };
@@ -316,6 +321,8 @@ export class Player {
     this.hurtFlash = 0;
     this.isMoving = false;
     this.dead = false;
+    this.animSpeed = 0;
+    this.sprintingClip = false;
     this.distanceWalked = 0;
     this.stridePhase = 0;
     this.walkBlend = 0;
@@ -490,7 +497,7 @@ export class Player {
     this.isMoving = this.velocity.lengthSq() > 0.4;
     this.animateLocomotion(delta, elapsed, wantsSprint);
     this.animateActions(elapsed);
-    this.updateGlbClip(wantsSprint);
+    this.updateGlbClip(delta, wantsSprint);
   }
 
   private playGlbClip(name: ClipName, options: { fade?: number; loop?: boolean; timeScale?: number; reverse?: boolean; speed?: number; refSpeed?: number } = {}): void {
@@ -498,8 +505,17 @@ export class Player {
     this.assets.play(this.mixer, this.clipCurrent, name, options);
   }
 
-  private updateGlbClip(sprinting: boolean): void {
+  private updateGlbClip(delta: number, sprinting: boolean): void {
     if (!this.assets || !this.mixer) return;
+    const smooth = 1 - Math.exp(-CONFIG.animation.locomotionSpeedLerp * delta);
+    const rawSpeed = Math.hypot(this.velocity.x, this.velocity.z);
+    this.animSpeed += (rawSpeed - this.animSpeed) * smooth;
+    // Smooth cadence + hysteresis prevents jitter at the walk/run boundary.
+    if (sprinting && this.animSpeed > CONFIG.animation.sprintExitSpeed) this.sprintingClip = true;
+    else if (!sprinting && this.animSpeed < CONFIG.animation.sprintEnterSpeed) this.sprintingClip = false;
+
+    let pivotTargetYaw = 0;
+    let pivotTargetLean = 0;
     if (this.dashTimer > 0) this.playGlbClip('dodge', { fade: 0.12, timeScale: 1.6 });
     else if (this.hurtTimer > 0) this.playGlbClip('hurt', { fade: 0.1, loop: false });
     else if (this.eatTimer > 0) this.playGlbClip('eat', { fade: 0.15 });
@@ -508,12 +524,27 @@ export class Player {
         : this.character === 'hunter' ? 'bow' : 'attack';
       this.playGlbClip(weaponClip, { fade: 0.06, loop: false, timeScale: 2.2 });
     } else if (this.isMoving) {
-      this.playGlbClip(sprinting ? 'run' : 'walk', {
-        fade: 0.2,
-        speed: this.velocity.length(),
-        refSpeed: sprinting ? CONFIG.animation.runRefSpeed : CONFIG.animation.walkRefSpeed,
+      this.playGlbClip(this.sprintingClip ? 'run' : 'walk', {
+        fade: 0.18,
+        speed: this.animSpeed,
+        refSpeed: this.sprintingClip ? CONFIG.animation.runRefSpeed : CONFIG.animation.walkRefSpeed,
       });
-    } else this.playGlbClip('idle', { fade: 0.25 });
+    } else this.playGlbClip('idle', { fade: 0.22 });
+
+    // Blend the rig slightly toward strafing/backward travel so feet read naturally.
+    if (this.isMoving && this.swingTimer <= 0 && this.dashTimer <= 0) {
+      const speed = Math.max(0.001, Math.hypot(this.velocity.x, this.velocity.z));
+      const forwardDot = (this.velocity.x * this.facing.x + this.velocity.z * this.facing.y) / speed;
+      const sideDot = (this.velocity.x * this.facing.y - this.velocity.z * this.facing.x) / speed;
+      pivotTargetYaw = THREE.MathUtils.clamp(
+        sideDot * CONFIG.animation.strafeYawMax,
+        -CONFIG.animation.strafeYawMax,
+        CONFIG.animation.strafeYawMax,
+      ) + (forwardDot < -0.25 ? Math.sign(sideDot || 1) * 0.35 : 0);
+      pivotTargetLean = -sideDot * CONFIG.animation.strafeLeanMax;
+    }
+    this.locomotionPivot.rotation.y += (pivotTargetYaw - this.locomotionPivot.rotation.y) * smooth;
+    this.locomotionPivot.rotation.z += (pivotTargetLean - this.locomotionPivot.rotation.z) * smooth;
   }
 
   private animateLocomotion(delta: number, elapsed: number, sprinting: boolean): void {

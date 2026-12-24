@@ -33,7 +33,7 @@ export const CONFIG = {
   },
 
   animation: {
-    turnRate: 12,
+    turnRate: 16,
     strideFrequency: 2.7,
     walkBlendSpeed: 3.5,
     sprintBlendSpeed: 9.4,
@@ -46,6 +46,11 @@ export const CONFIG = {
     infectedDeathDuration: 0.75,
     walkRefSpeed: 3.6,
     runRefSpeed: 9.4,
+    locomotionSpeedLerp: 6,
+    sprintEnterSpeed: 6.2,
+    sprintExitSpeed: 5.2,
+    strafeYawMax: 0.45,
+    strafeLeanMax: 0.12,
   },
 
   weaponGrips: {

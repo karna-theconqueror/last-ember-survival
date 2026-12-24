@@ -102,6 +102,7 @@ export class Infected {
   private readonly scale: number;
   private readonly broad: number;
   private distanceWalked = 0;
+  private animSpeed = 0;
   private yaw = 0;
   private assets: CharacterAssets | null = null;
   private glbRig: THREE.Group | null = null;
@@ -234,6 +235,7 @@ export class Infected {
     this.slamCooldown = CONFIG.boss.slamCooldown;
     this.dawnBurning = false;
     this.distanceWalked = 0;
+    this.animSpeed = 0;
     this.spawnTimer = CONFIG.animation.infectedSpawnDuration;
     this.knockback.set(0, 0, 0);
     this.group.position.set(x, 0, z);
@@ -439,10 +441,12 @@ export class Infected {
       const clip: ClipName = this.windupTimer > 0 || this.slamWindupTimer > 0
         ? 'zombieAttack'
         : moved > 0.001 ? 'zombieWalk' : 'zombieIdle';
+      const rawSpeed = moved > 0.001 ? moved / Math.max(0.001, delta) : 0;
+      this.animSpeed += (rawSpeed - this.animSpeed) * (1 - Math.exp(-CONFIG.animation.locomotionSpeedLerp * delta));
       this.assets.play(this.mixer, this.clipCurrent, clip, {
         fade: clip === 'zombieAttack' ? 0.1 : 0.25,
-        speed: moved > 0.001 ? moved / Math.max(0.001, delta) : undefined,
-        refSpeed: this.kind === 'boss' ? 1.3 : this.speed,
+        speed: clip === 'zombieWalk' ? this.animSpeed : undefined,
+        refSpeed: this.speed,
       });
       if (this.kind === 'boss') this.pulseBossCracks(elapsed);
     }
