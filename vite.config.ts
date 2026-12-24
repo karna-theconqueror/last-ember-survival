@@ -1,6 +1,8 @@
 import { defineConfig } from 'vite';
 
-export default defineConfig({
+export default defineConfig(() => ({
+  // GitHub Pages hosts the repo at /last-ember-survival/; local dev stays at /.
+  base: process.env.GITHUB_PAGES === 'true' ? '/last-ember-survival/' : '/',
   css: {
     // Use inline PostCSS options so Vite does not walk up to unrelated config files.
     postcss: {},
@@ -27,4 +29,4 @@ export default defineConfig({
       },
     },
   },
-});
+}));

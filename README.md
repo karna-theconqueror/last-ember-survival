@@ -13,6 +13,14 @@ npm run dev
 
 Open http://127.0.0.1:5188.
 
+## Deploy
+
+Run `npm run deploy:pages` to build with `GITHUB_PAGES=true` (base
+`/last-ember-survival/`) and push `dist/` to the `gh-pages` branch, served at
+https://karna-theconqueror.github.io/last-ember-survival/.
+Set **Settings → Pages → Build and deployment → Deploy from a branch →
+gh-pages / (root)** once if it is not already configured.
+
 ## Build and test
 
 ```bash

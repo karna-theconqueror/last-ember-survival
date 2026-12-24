@@ -109,6 +109,7 @@ test('bot playtest: gathering, night wave, fire feeding, pause and restart', asy
   // Place a shambler directly in front of the player and kill it with real swings.
   await page.evaluate(() => {
     const d = window.__THREE_GAME_DIAGNOSTICS__;
+    if (!d) return;
     window.__THREE_GAME_TEST_HOOKS__?.spawnEnemy('shambler', d.player.position.x, d.player.position.z + 1.9);
   });
   for (let step = 0; step < 12; step += 1) {
