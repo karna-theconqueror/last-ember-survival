@@ -53,10 +53,11 @@ export const CONFIG = {
     strafeLeanMax: 0.12,
   },
 
+  // Hand-bone local grips: +Y toward wrist, -Y toward fingers (club/haft along -Y), +Z forward.
   weaponGrips: {
-    bat: { position: [0.03, -0.08, 0.02], rotation: [-1.25, 0, -0.35], scale: 0.7 },
-    axe: { position: [0.04, -0.08, 0.02], rotation: [-1.3, 0, -0.4], scale: 0.7 },
-    bow: { position: [0.02, -0.08, 0.06], rotation: [-0.5, 0.4, 0.1], scale: 0.85 },
+    bat: { position: [0, 0.02, 0.035], rotation: [0.18, 0, Math.PI - 0.08], scale: 0.9 },
+    axe: { position: [0, 0.02, 0.035], rotation: [0.12, 0, Math.PI - 0.08], scale: 0.9 },
+    bow: { position: [0, -0.02, 0.02], rotation: [-0.3, 0, 0], scale: 0.85 },
   },
 
   attack: {

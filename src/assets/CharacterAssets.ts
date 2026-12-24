@@ -9,6 +9,21 @@ export type ClipName =
   | 'idle' | 'walk' | 'run' | 'attack' | 'axe' | 'bow' | 'hurt' | 'death'
   | 'dodge' | 'eat' | 'zombieIdle' | 'zombieWalk' | 'zombieAttack';
 
+export type RigOptions = {
+  /** Keep the hunter's dark hood; unhooded survivors get a real face and hair. */
+  hood?: boolean;
+  /** Which base head/hair set from heads.glb to attach when unhooded. */
+  head?: 'male' | 'female';
+  hair?: string;
+  beard?: string;
+  /** Recoloured jacket texture atlas (green ranger fabric -> brown or red). */
+  jacket?: 'brown' | 'red';
+  /** Tint applied to the peasant outfit meshes (cream blouse -> red/brown jacket). */
+  outfitTint?: number;
+  backpack?: boolean;
+  heartBadge?: boolean;
+};
+
 const CLIP_MAP: Record<ClipName, string> = {
   idle: 'Idle_Loop',
   walk: 'Walk_Loop',
@@ -34,7 +49,10 @@ const MODEL_FILES: Record<RigModel, string> = {
 
 export class CharacterAssets {
   private readonly loader = new GLTFLoader();
+  private readonly textureLoader = new THREE.TextureLoader();
   private readonly models = new Map<RigModel, THREE.Group>();
+  private readonly heads = new Map<string, THREE.Object3D>();
+  private readonly jacketTextures = new Map<'brown' | 'red', THREE.Texture>();
   private readonly clips = new Map<string, THREE.AnimationClip>();
   ready = false;
   error: string | null = null;
@@ -54,7 +72,17 @@ export class CharacterAssets {
         }),
       );
       for (const [key, scene] of entries) this.models.set(key, scene);
-      const anim = await this.loader.loadAsync(`${base}assets/characters/animations.glb${cache}`);
+      const [anim, headGltf, brown, red] = await Promise.all([
+        this.loader.loadAsync(`${base}assets/characters/animations.glb${cache}`),
+        this.loader.loadAsync(`${base}assets/characters/heads.glb${cache}`),
+        this.textureLoader.loadAsync(`${base}assets/characters/textures/brown.webp${cache}`),
+        this.textureLoader.loadAsync(`${base}assets/characters/textures/red.webp${cache}`),
+      ]);
+      this.jacketTextures.set('brown', brown);
+      this.jacketTextures.set('red', red);
+      headGltf.scene.traverse((object) => {
+        if (object.name) this.heads.set(object.name, object);
+      });
       // Merged animation packs suffix duplicate joint names (root_1, pelvis_1, ...);
       // map those tracks back to the canonical joint names of the character rig.
       const rig = this.models.get('maleRanger');
@@ -71,15 +99,15 @@ export class CharacterAssets {
         }
         this.clips.set(clip.name, clip);
       }
-      this.ready = this.models.size === 4 && this.clips.size > 0;
-      if (!this.ready) this.error = 'Clothed character GLBs or animation clips missing.';
+      this.ready = this.models.size === 4 && this.clips.size > 0 && this.heads.size > 0;
+      if (!this.ready) this.error = 'Clothed character GLBs, heads or animation clips missing.';
     } catch (err) {
       this.error = err instanceof Error ? err.message : String(err);
       console.error('[Last Ember] Failed to load CC0 character GLBs:', this.error);
     }
   }
 
-  createRig(model: RigModel, tintHex?: number): THREE.Group {
+  createRig(model: RigModel, tintHex?: number, options: RigOptions = {}): THREE.Group {
     const isPeasant = model === 'malePeasant' || model === 'femalePeasant';
     const baseModel: RigModel = isPeasant
       ? model === 'malePeasant' ? 'maleRanger' : 'femaleRanger'
@@ -94,6 +122,7 @@ export class CharacterAssets {
       root.traverse((object) => {
         if (object.name.startsWith(prefix) && object.name !== `${prefix}Head_Hood`) object.visible = false;
       });
+      root.updateMatrixWorld(true);
       const outfitSource = this.models.get(model);
       if (outfitSource) {
         const outfit = cloneSkeleton(outfitSource) as THREE.Group;
@@ -104,29 +133,142 @@ export class CharacterAssets {
               .filter((bone): bone is THREE.Bone => bone instanceof THREE.Bone);
             if (bones.length === object.skeleton.bones.length) {
               const bound = object.clone();
-              bound.bind(new THREE.Skeleton(bones), object.bindMatrix);
+              const skeleton = new THREE.Skeleton(bones);
+              // Reuse the outfit's original inverse binds: both packs share the same
+              // 65-joint rest pose, so vertex skinning deforms exactly as authored.
+              skeleton.boneInverses = object.skeleton.boneInverses.slice();
+              bound.bind(skeleton, object.bindMatrix);
               root.add(bound);
             }
           }
         });
       }
     }
+
+    const hood = root.getObjectByName(`${prefix}Head_Hood`);
+    if (hood) hood.visible = options.hood !== false;
+
     root.traverse((object) => {
       if (object instanceof THREE.Mesh) {
         object.castShadow = true;
         object.receiveShadow = true;
-        if (tintHex !== undefined) {
-          const materials = Array.isArray(object.material) ? object.material : [object.material];
-          const tinted = materials.map((mat) => {
-            const copy = mat.clone() as THREE.MeshStandardMaterial;
-            if ('color' in copy) copy.color.multiply(new THREE.Color(tintHex));
-            return copy;
-          });
-          object.material = Array.isArray(object.material) ? tinted : tinted[0];
-        }
+        const materials = Array.isArray(object.material) ? object.material : [object.material];
+        const isPeasantOutfit = /_(Peasant)_/.test(object.name) || /^(Male|Female)_Peasant_/.test(object.name);
+        const isRangerBase = object.name.startsWith(prefix);
+        const jacket = options.jacket && isRangerBase ? this.jacketTextures.get(options.jacket) : null;
+        const localTint = options.outfitTint !== undefined && isPeasantOutfit
+          ? options.outfitTint : (tintHex ?? 0xffffff);
+        const tinted = materials.map((mat) => {
+          const copy = mat.clone() as THREE.MeshStandardMaterial;
+          if ('color' in copy) copy.color.multiply(new THREE.Color(localTint));
+          if (jacket && 'map' in copy) copy.map = jacket;
+          return copy;
+        });
+        object.material = Array.isArray(object.material) ? tinted : tinted[0];
       }
     });
+
+    if (options.hood === false && options.head) {
+      this.attachHead(root, options);
+    }
+    root.updateMatrixWorld(true);
+    if (options.backpack) this.attachBackpack(root);
+    if (options.heartBadge) this.attachHeartBadge(root);
     return root;
+  }
+
+  /** Attach the CC0 Quaternius face, eyes, brows and hairstyle to the Head bone. */
+  private attachHead(root: THREE.Group, options: RigOptions): void {
+    const headBone = root.getObjectByName('Head');
+    if (!headBone) return;
+    const prefix = options.head === 'female' ? 'Female_' : 'Male_';
+    const names = [
+      `${prefix}Head`, `${prefix}Eyes`, `${prefix}Eyebrows`,
+      options.hair, options.beard,
+    ].filter((n): n is string => Boolean(n));
+    for (const name of names) {
+      const template = this.heads.get(name);
+      if (!template) continue;
+      const mesh = template.clone(true) as THREE.Mesh;
+      mesh.name = name;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      // Dark brown hair on Scout / Medic rather than the default black hair texture.
+      if (
+        (name.includes('Hair') || name.includes('Beard')) &&
+        mesh.material instanceof THREE.MeshStandardMaterial &&
+        mesh.material.map
+      ) {
+        const tintedHair = mesh.material.clone();
+        tintedHair.color.multiply(new THREE.Color('#7d4d2e'));
+        mesh.material = tintedHair;
+      }
+      headBone.add(mesh);
+    }
+  }
+
+  /** Place an accessory defined in rig-local rest coordinates onto a named bone. */
+  private attachAtRigPoint(root: THREE.Group, boneName: string, accessory: THREE.Object3D, point: THREE.Vector3): void {
+    const bone = root.getObjectByName(boneName);
+    if (!bone) return;
+    root.updateMatrixWorld(true);
+    const rigToBone = bone.matrixWorld.clone().invert().multiply(root.matrixWorld);
+    accessory.position.copy(point).applyMatrix4(rigToBone);
+    accessory.quaternion.copy(bone.getWorldQuaternion(new THREE.Quaternion()).invert());
+    bone.add(accessory);
+  }
+
+  private attachBackpack(root: THREE.Group): void {
+    const pack = new THREE.Group();
+    pack.name = 'Scout_Backpack';
+    const leather = new THREE.MeshStandardMaterial({ color: '#6d4a30', roughness: 0.9 });
+    const canvas = new THREE.MeshStandardMaterial({ color: '#8a6c44', roughness: 0.95 });
+    const bedroll = new THREE.MeshStandardMaterial({ color: '#9a8358', roughness: 0.95 });
+
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.36, 0.17), canvas);
+    body.castShadow = true;
+    pack.add(body);
+    const flap = new THREE.Mesh(new THREE.BoxGeometry(0.31, 0.10, 0.19), leather);
+    flap.position.set(0, 0.14, 0);
+    pack.add(flap);
+    const pocket = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.14, 0.07), leather);
+    pocket.position.set(0, -0.09, -0.11);
+    pack.add(pocket);
+    const roll = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.32, 10), bedroll);
+    roll.rotation.z = Math.PI / 2;
+    roll.position.set(0, 0.21, 0);
+    roll.castShadow = true;
+    pack.add(roll);
+    for (const x of [-0.11, 0.11]) {
+      const strap = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.40, 0.19), leather);
+      strap.position.set(x, 0, 0.01);
+      pack.add(strap);
+    }
+    this.attachAtRigPoint(root, 'spine_03', pack, new THREE.Vector3(0, 1.24, -0.24));
+  }
+
+  private attachHeartBadge(root: THREE.Group): void {
+    const badge = new THREE.Group();
+    badge.name = 'Medic_HeartBadge';
+    const patchMat = new THREE.MeshStandardMaterial({ color: '#f4f2ec', roughness: 0.8 });
+    const heartMat = new THREE.MeshStandardMaterial({ color: '#d63b3b', roughness: 0.55 });
+    const patch = new THREE.Mesh(new THREE.CircleGeometry(0.062, 20), patchMat);
+    badge.add(patch);
+
+    const heart = new THREE.Shape();
+    heart.moveTo(0, -0.038);
+    heart.bezierCurveTo(-0.052, -0.004, -0.052, 0.042, -0.021, 0.042);
+    heart.bezierCurveTo(-0.006, 0.042, 0, 0.026, 0, 0.026);
+    heart.bezierCurveTo(0, 0.026, 0.006, 0.042, 0.021, 0.042);
+    heart.bezierCurveTo(0.052, 0.042, 0.052, -0.004, 0, -0.038);
+    const heartMesh = new THREE.Mesh(new THREE.ExtrudeGeometry(heart, {
+      depth: 0.008, bevelEnabled: false, curveSegments: 8,
+    }), heartMat);
+    heartMesh.position.z = 0.003;
+    badge.add(heartMesh);
+    // Rig faces +Z, so the badge faces forward (+Z) and tilts slightly with the chest.
+    badge.rotation.y = 0;
+    this.attachAtRigPoint(root, 'spine_03', badge, new THREE.Vector3(0.105, 1.39, 0.185));
   }
 
   getClip(name: ClipName): THREE.AnimationClip | null {

@@ -173,39 +173,82 @@ export class Player {
     hand.position.set(0, -0.46, 0.02);
     this.rightArm.add(hand);
 
-    // Weapons sit in the right hand, forward (+Z) and clear of the torso.
+    // Weapons are built in hand-bone local space: +Y toward the wrist, -Y toward the
+    // fingers (down at rest), +Z forward. Handles pass through the fist at the origin.
     this.rightArm.add(this.batGroup, this.axeGroup);
-    const bat = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.035, 1.15, 8), batWood);
-    bat.position.set(0, -0.42, 0.58);
-    bat.rotation.x = Math.PI / 2;
+    const gripTape = mat('#3c2a1d', 0.95);
+
+    const bat = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.032, 0.92, 10), batWood);
+    bat.position.set(0, -0.40, 0);
     bat.castShadow = true;
     this.batGroup.add(bat);
-    const batTip = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.055, 0.28, 8), metal);
-    batTip.position.set(0, -0.42, 1.09);
-    batTip.rotation.x = Math.PI / 2;
-    this.batGroup.add(batTip);
+    const batGrip = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.036, 0.22, 10), gripTape);
+    batGrip.position.set(0, 0.02, 0);
+    this.batGroup.add(batGrip);
+    const batCap = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.062, 0.07, 10), metal);
+    batCap.position.set(0, -0.86, 0);
+    this.batGroup.add(batCap);
+    for (const y of [-0.62, -0.74]) {
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.056, 0.018, 10), metal);
+      band.position.set(0, y, 0);
+      this.batGroup.add(band);
+    }
 
-    const axeHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.04, 1.2, 7), batWood);
-    axeHandle.position.set(0, -0.42, 0.6);
-    axeHandle.rotation.x = Math.PI / 2;
+    const axeHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.032, 0.88, 8), batWood);
+    axeHandle.position.set(0, -0.36, 0);
     axeHandle.castShadow = true;
     this.axeGroup.add(axeHandle);
-    const axeBlade = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.36, 0.09), metal);
-    axeBlade.position.set(0, -0.42, 1.08);
+    const axeGrip = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.034, 0.20, 8), gripTape);
+    axeGrip.position.set(0, 0.03, 0);
+    this.axeGroup.add(axeGrip);
+    const axeSocket = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.22, 0.12), metal);
+    axeSocket.position.set(0, -0.73, 0.02);
+    axeSocket.castShadow = true;
+    this.axeGroup.add(axeSocket);
+    const bladeShape = new THREE.Shape();
+    bladeShape.moveTo(0, -0.14);
+    bladeShape.lineTo(0.26, -0.19);
+    bladeShape.quadraticCurveTo(0.35, 0, 0.26, 0.19);
+    bladeShape.lineTo(0, 0.14);
+    bladeShape.closePath();
+    const axeBlade = new THREE.Mesh(
+      new THREE.ExtrudeGeometry(bladeShape, { depth: 0.045, bevelEnabled: true, bevelSize: 0.012, bevelThickness: 0.012, bevelSegments: 1 }),
+      metal,
+    );
+    axeBlade.position.set(0, -0.73, 0.02);
+    axeBlade.rotation.y = -Math.PI / 2; // blade flares toward +Z (forward)
     axeBlade.castShadow = true;
     this.axeGroup.add(axeBlade);
     this.axeGroup.visible = false;
 
-    // Hunter bow in the left hand.
+    // Hunter bow in the left hand: vertical limbs in the YZ plane, string behind (+Z forward).
     this.leftArm.add(this.bowGroup);
-    const bowArc = new THREE.Mesh(new THREE.TorusGeometry(0.52, 0.045, 6, 12, Math.PI * 1.15), batWood);
-    bowArc.position.set(0, -0.4, 0.55);
-    bowArc.rotation.set(Math.PI / 2, 0, -Math.PI * 0.58);
-    bowArc.castShadow = true;
-    this.bowGroup.add(bowArc);
-    const bowString = new THREE.Mesh(new THREE.BoxGeometry(0.015, 0.015, 0.95), mat('#e8dfc8'));
-    bowString.position.set(0, -0.4, 0.55);
+    const bowWood = mat('#6c4327', 0.7);
+    const bowMat = new THREE.MeshStandardMaterial({ color: '#b9a37a', roughness: 0.85 });
+    for (const dir of [1, -1]) {
+      const curve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0, 0, 0.02),
+        new THREE.Vector3(0, dir * 0.24, 0.09),
+        new THREE.Vector3(0, dir * 0.48, 0.05),
+        new THREE.Vector3(0, dir * 0.64, -0.06),
+      ]);
+      const limb = new THREE.Mesh(new THREE.TubeGeometry(curve, 10, 0.022, 6, false), bowWood);
+      limb.castShadow = true;
+      this.bowGroup.add(limb);
+    }
+    const bowGrip = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.18, 8), gripTape);
+    this.bowGroup.add(bowGrip);
+    const bowString = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 1.28, 4), bowMat);
+    bowString.position.set(0, 0, -0.06);
     this.bowGroup.add(bowString);
+    const arrowShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.72, 5), bowMat);
+    arrowShaft.rotation.x = Math.PI / 2;
+    arrowShaft.position.set(0, 0, 0.28);
+    this.bowGroup.add(arrowShaft);
+    const arrowHead = new THREE.Mesh(new THREE.ConeGeometry(0.022, 0.07, 5), metal);
+    arrowHead.rotation.x = Math.PI / 2;
+    arrowHead.position.set(0, 0, 0.67);
+    this.bowGroup.add(arrowHead);
     this.bowGroup.visible = false;
 
     const disc = new THREE.Mesh(
@@ -228,7 +271,7 @@ export class Player {
     const models: Record<CharacterId, RigModel> = {
       scout: 'maleRanger',
       lumberjack: 'malePeasant',
-      medic: 'femalePeasant',
+      medic: 'femaleRanger',
       hunter: 'femaleRanger',
     };
     const tints: Record<CharacterId, number> = {
@@ -237,10 +280,25 @@ export class Player {
       medic: 0xf6f6ff,
       hunter: 0xd6e8d0,
     };
+    const styles: Record<CharacterId, import('../assets/CharacterAssets').RigOptions> = {
+      scout: {
+        hood: false, head: 'male', hair: 'Male_Hair', beard: 'Male_Beard',
+        jacket: 'brown', backpack: true,
+      },
+      lumberjack: {
+        hood: false, head: 'male', hair: 'Male_Hair', beard: 'Male_Beard',
+        outfitTint: 0xa86a48,
+      },
+      medic: {
+        hood: false, head: 'female', hair: 'Female_Hair',
+        jacket: 'red', heartBadge: true,
+      },
+      hunter: { hood: true },
+    };
     this.characterModel = models[this.character];
-    const rig = this.assets.createRig(models[this.character], tints[this.character]);
+    const rig = this.assets.createRig(models[this.character], tints[this.character], styles[this.character]);
     rig.scale.setScalar(1.05);
-    rig.rotation.y = Math.PI; // Quaternius rigs face -Z by default; game forward is +Z.
+    // Quaternius rigs face +Z, which already matches the game's group-local forward.
     const weaponKey: keyof typeof CONFIG.weaponGrips = this.character === 'lumberjack' ? 'axe'
       : this.character === 'hunter' ? 'bow' : 'bat';
     const weapon = weaponKey === 'axe' ? this.axeGroup : weaponKey === 'bow' ? this.bowGroup : this.batGroup;

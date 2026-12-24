@@ -1,4 +1,5 @@
 import { CONFIG } from '../game/config';
+import type { CharacterId } from '../game/progression';
 
 export type HudState = {
   phase: string;
@@ -28,6 +29,7 @@ export type HudState = {
   bossHp: number;
   bossMaxHp: number;
   characterName: string;
+  character: CharacterId;
   objective: string;
 };
 
@@ -128,7 +130,12 @@ export class Hud {
       this.el['boss-hp-fill'].style.width = `${Math.max(0, Math.min(100, (state.bossHp / Math.max(1, state.bossMaxHp)) * 100))}%`;
     }
     this.el['character-name'].textContent = state.characterName;
-    this.el['avatar-mark'].textContent = state.characterName.charAt(0);
+    const avatar = this.el['avatar-mark'];
+    const portrait = `${import.meta.env.BASE_URL}assets/portraits/${state.character}.png`;
+    if (avatar.dataset.portrait !== portrait) {
+      avatar.innerHTML = `<img src="${portrait}" alt="" />`;
+      avatar.dataset.portrait = portrait;
+    }
     this.el['objective-list'].textContent = state.objective;
 
     const toast = this.pickToast(state);

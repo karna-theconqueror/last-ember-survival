@@ -19,7 +19,7 @@ test.describe('character models and portraits', () => {
     }
 
     const expected: Record<string, string> = {
-      SCOUT: 'maleRanger', LUMBERJACK: 'malePeasant', MEDIC: 'femalePeasant', HUNTER: 'femaleRanger',
+      SCOUT: 'maleRanger', LUMBERJACK: 'malePeasant', MEDIC: 'femaleRanger', HUNTER: 'femaleRanger',
     };
     for (const [name, model] of Object.entries(expected)) {
       await page.locator('#character-list button', { hasText: name }).click();

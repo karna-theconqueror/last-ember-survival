@@ -10,13 +10,16 @@ stays female; each survivor, zombie type and boss has a distinct outfit/tint.
 |---|---|---|---|
 | Universal Animation Library 2 [Standard] (43 clips incl. `Zombie_Walk_Fwd_Loop`, `Zombie_Scratch`, `TreeChopping_Loop`, `Sword_Regular_A`, `Hit_Chest`, `Consume`) | [Quaternius — UAL2](https://quaternius.com/packs/universalanimationlibrary2.html) / [itch.io](https://quaternius.itch.io/universal-animation-library-2) | **CC0 1.0 Universal** (personal, educational and commercial use) | part of `public/assets/characters/animations.glb` |
 | Universal Animation Library [Standard] (43 clips incl. `Idle_Loop`, `Walk_Loop`, `Sprint_Loop`, `Death01`, `Roll`, `Pistol_Shoot`) | [Quaternius — UAL1](https://quaternius.com/packs/universalanimationlibrary.html) / [itch.io](https://quaternius.itch.io/universal-animation-library) | **CC0 1.0 Universal** | part of `public/assets/characters/animations.glb` (86 clips total) |
-| Modular Character Outfits – Fantasy [Standard] (`Male_Ranger`, `Female_Ranger`, `Male_Peasant`, `Female_Peasant` — fully clothed, hooded outfits with matching base bodies) | [Quaternius — Modular Character Outfits Fantasy](https://quaternius.com/packs/modularcharacteroutfitsfantasy.html) / [itch.io](https://quaternius.itch.io/modular-character-outfits-fantasy) | **CC0 1.0 Universal** | `public/assets/characters/{male_ranger,male_peasant,female_ranger,female_peasant}.glb` |
-| Rendered portrait images for the four survivor cards | Generated from the above CC0 GLBs in this project | Derivative of CC0 assets | `public/assets/portraits/*.png` |
+| Modular Character Outfits – Fantasy [Standard] (`Male_Ranger`, `Female_Ranger`, `Male_Peasant`, `Female_Peasant` — fully clothed outfits) | [Quaternius — Modular Character Outfits Fantasy](https://quaternius.com/packs/modularcharacteroutfitsfantasy.html) / [itch.io](https://quaternius.itch.io/modular-character-outfits-fantasy) | **CC0 1.0 Universal** | `public/assets/characters/{male_ranger,male_peasant,female_ranger,female_peasant}.glb` |
+| Universal Base Characters [Standard] (male/female faces, `Hair_SimpleParted`, `Hair_Beard`, `Hair_Buns`, `Hair_Long` rigged to the Head bone) | [Quaternius — Universal Base Characters](https://quaternius.com/packs/universalbasecharacters.html) / [itch.io](https://quaternius.itch.io/universal-base-characters) | **CC0 1.0 Universal** | `public/assets/characters/heads.glb` |
+| Rendered head-and-shoulders portraits for the survivor cards and HUD avatar | Generated from the above CC0 GLBs in this project | Derivative of CC0 assets | `public/assets/portraits/*.png` |
+| Brown / red jacket recolours and white heart badge | Derived in this project from the CC0 ranger atlas (no Red Cross emblem) | Derivative of CC0 assets | `public/assets/characters/textures/{brown,red}.webp` |
 
-Compression: outfit GLBs use `gltf-transform resize` (384 px) and `webp` (quality 80)
-— meshopt quantization was intentionally skipped on skinned outfit meshes because
-it corrupted their modular outfit parts. `animations.glb` uses `EXT_meshopt_compression`.
-Total character assets ≈ 10.3 MB (well under the 25 MB first-download budget).
+Compression: outfit and head GLBs use `gltf-transform resize` (384 px) and `webp`
+(quality 80) — meshopt quantization was intentionally skipped on skinned meshes
+because it corrupted their modular outfit parts. `animations.glb` uses
+`EXT_meshopt_compression`. Total character assets ≈ 11.9 MB (well under the 25 MB
+first-download budget).
 
 ## Libraries & Tools
 

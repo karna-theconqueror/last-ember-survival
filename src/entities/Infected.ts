@@ -188,7 +188,7 @@ export class Infected {
     };
     const rig = assets.createRig(models[this.kind], tints[this.kind]);
     rig.scale.setScalar(1.05);
-    rig.rotation.y = Math.PI;
+    // Quaternius rigs face +Z, matching the group's movement direction.
     if (this.kind === 'boss') {
       rig.traverse((object) => {
         if (object instanceof THREE.Mesh) {

@@ -410,7 +410,7 @@ export class Game {
     this.world.setNightFactor(0.25);
     this.player.group.visible = true;
     this.player.group.position.set(0, 0, 3.2);
-    this.player.group.rotation.y = Math.PI;
+    this.player.group.rotation.y = -0.35;
     this.previewPlayer.group.visible = false;
     this.campfire.fuel = 75;
     this.screens.setBestScore(this.progress.bestScore);
@@ -426,6 +426,7 @@ export class Game {
   private selectPreview(id: CharacterId): void {
     this.previewPlayer.configure(id, emptyPerks());
     this.previewPlayer.reset();
+    this.previewPlayer.group.rotation.y = 0.15;
     this.previewPlayer.group.position.set(-7, 0, 0);
     this.previewPlayer.group.visible = true;
     this.player.group.visible = false;
@@ -1383,6 +1384,7 @@ export class Game {
       bossHp: boss?.hp ?? 0,
       bossMaxHp: boss?.maxHp ?? 1,
       characterName: CONFIG.characters[this.player.character].name,
+      character: this.player.character,
       objective,
     };
   }
