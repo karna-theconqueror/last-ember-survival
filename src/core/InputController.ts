@@ -9,7 +9,7 @@ type PointerState = {
   radius: number;
 };
 
-export type InputAction = 'attack' | 'dash' | 'eat' | 'pause' | 'restart' | 'camera' | 'interact' | 'view';
+export type InputAction = 'attack' | 'dash' | 'eat' | 'pause' | 'restart' | 'camera' | 'interact' | 'view' | 'map';
 
 export class InputController {
   private readonly keys = new Set<string>();
@@ -71,6 +71,8 @@ export class InputController {
       this.press('interact');
     } else if (event.code === 'KeyV') {
       this.press('view');
+    } else if (event.code === 'KeyM') {
+      this.press('map');
     }
   };
 

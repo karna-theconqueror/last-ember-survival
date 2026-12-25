@@ -47,6 +47,7 @@
           </div>
           <div class="hud-buttons">
             <input id="volume-slider" type="range" min="0" max="100" value="70" aria-label="Volume" title="Volume" />
+            <button id="map-button" type="button" title="Forest map (M)" aria-label="Toggle forest map">M</button>
             <button id="camera-button" type="button" title="Camera angle (C)" aria-label="Change camera angle">◎</button>
             <button id="mute-button" type="button" title="Toggle sound" aria-label="Toggle sound">♪</button>
             <button id="restart-button" class="touch-only" type="button" title="Restart" aria-label="Restart">↻</button>
@@ -97,6 +98,16 @@
       <div id="offscreen-arrows" aria-hidden="true"></div>
       <div id="status-line" role="status">Gather wood and berries before nightfall</div>
       <div id="interact-hint" class="hidden">Press E</div>
+      <div id="map-overlay" class="hidden" role="dialog" aria-label="Forest map">
+        <div class="map-head"><strong>FOREST MAP</strong><span>M / ESC to close</span></div>
+        <canvas id="forest-map" width="360" height="360"></canvas>
+        <div class="map-legend">
+          <span><i class="dot player"></i>You</span><span><i class="dot fire"></i>Campfire</span>
+          <span><i class="dot cabin"></i>Cabin</span><span><i class="dot tower"></i>Watchtower</span>
+          <span><i class="dot wood"></i>Wood</span><span><i class="dot berry"></i>Berries</span>
+          <span><i class="dot tree"></i>Trees</span><span><i class="dot enemy"></i>Infected</span>
+        </div>
+      </div>
       <div id="tutorial-card" class="tutorial-card hidden">
         <strong id="tutorial-title">TUTORIAL</strong>
         <span id="tutorial-count">1 / 6</span>
@@ -186,7 +197,7 @@
               <div><kbd>W A S D</kbd> Move</div><div><kbd>Mouse</kbd> Aim</div>
               <div><kbd>Click</kbd> / <kbd>J</kbd> Attack</div><div><kbd>Shift</kbd> Sprint</div>
               <div><kbd>Space</kbd> Dodge</div><div><kbd>Q</kbd> Eat berries</div>
-              <div><kbd>E</kbd> Chop / pick / build</div><div><kbd>V</kbd> First person</div>
+              <div><kbd>E</kbd> Chop / pick / build</div><div><kbd>M</kbd> Forest map · <kbd>V</kbd> First person</div>
               <div><kbd>Hold Click</kbd> Bow draw (Hunter)</div><div><kbd>P</kbd> Pause · <kbd>R</kbd> Restart</div>
             </div>
             <div id="howto-touch-controls" class="controls touch">
@@ -283,7 +294,7 @@
               <div><kbd>W A S D</kbd> Move</div><div><kbd>Click</kbd> / <kbd>J</kbd> Attack</div>
               <div><kbd>Shift</kbd> Sprint</div><div><kbd>Space</kbd> Dodge</div>
               <div><kbd>Q</kbd> Eat</div><div><kbd>P</kbd> Pause</div>
-              <div><kbd>C</kbd> / <kbd>◎</kbd> Camera angle</div><div><kbd>E</kbd> Interact · <kbd>V</kbd> First person</div>
+              <div><kbd>C</kbd> / <kbd>◎</kbd> Camera angle</div><div><kbd>M</kbd> Map · <kbd>E</kbd> Interact · <kbd>V</kbd> First person</div>
             </div>
             <button id="settings-back" class="secondary-button" type="button">BACK</button>
           </div>

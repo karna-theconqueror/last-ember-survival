@@ -46,13 +46,14 @@ export class Hud {
     onPause: () => void;
     onRestart: () => void;
     onCamera: () => void;
+    onMap: () => void;
   }) {
     const ids = [
       'day-value', 'phase-badge', 'phase-fill', 'phase-timer', 'wave-info',
       'score-value', 'kills-value', 'best-value', 'health-fill', 'health-num',
       'hunger-fill', 'hunger-num', 'stamina-fill', 'stamina-num', 'fire-fill',
       'fire-num', 'wood-value', 'berries-value', 'status-line', 'damage-vignette',
-      'night-vignette', 'mute-button', 'pause-button', 'restart-button', 'camera-button',
+      'night-vignette', 'mute-button', 'pause-button', 'restart-button', 'camera-button', 'map-button', 'map-overlay',
       'volume-slider', 'level-value', 'xp-fill', 'xp-value',
       'ability-label', 'ability-value', 'arrow-row', 'arrows-value', 'interact-hint',
       'boss-bar', 'boss-name', 'boss-hp-fill', 'avatar-mark', 'character-name', 'objective-list',
@@ -70,6 +71,7 @@ export class Hud {
     this.el['pause-button'].addEventListener('click', callbacks.onPause);
     this.el['restart-button'].addEventListener('click', callbacks.onRestart);
     this.el['camera-button'].addEventListener('click', callbacks.onCamera);
+    this.el['map-button'].addEventListener('click', callbacks.onMap);
     this.el['volume-slider'].addEventListener('input', (event) => {
       const value = Number((event.target as HTMLInputElement).value) / 100;
       callbacks.onVolume(value);
@@ -144,6 +146,10 @@ export class Hud {
       this.el['status-line'].textContent = toast;
     }
     this.nightVignette.style.opacity = state.phase === 'night' ? '0.85' : '0';
+  }
+
+  setMapVisible(visible: boolean): void {
+    this.el['map-overlay'].classList.toggle('hidden', !visible);
   }
 
   setInteractHint(text: string | null): void {

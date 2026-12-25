@@ -590,6 +590,21 @@ export class World {
     return this.cabinStage;
   }
 
+  /** Point data for the top-down forest map. */
+  getMapPoints(): {
+    trees: Array<{ x: number; z: number; fruit: boolean }>;
+    rocks: Array<{ x: number; z: number }>;
+  } {
+    const fruitCoords = new Set(this.fruitTrees.map((t) => `${t.x.toFixed(1)},${t.z.toFixed(1)}`));
+    const trees = this.choppableTrees.map((t) => ({
+      x: t.x, z: t.z, fruit: fruitCoords.has(`${t.x.toFixed(1)},${t.z.toFixed(1)}`),
+    }));
+    const rocks = this.obstacles
+      .filter((o) => o.radius >= 0.55 && o.radius < 0.95)
+      .map((o) => ({ x: o.x, z: o.z }));
+    return { trees, rocks };
+  }
+
   /** Add visible fruit clusters to a few clearing trees so harvesting reads clearly. */
   addFruitTrees(): void {
     if (this.fruitTrees.length) return;

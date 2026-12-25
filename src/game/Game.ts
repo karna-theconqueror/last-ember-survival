@@ -13,6 +13,7 @@ import { Campfire } from '../systems/Campfire';
 import { CameraRig } from '../systems/CameraRig';
 import { DebugTools, type DebugTuning } from '../systems/DebugTools';
 import { Hud } from '../systems/Hud';
+import { ForestMap } from '../systems/ForestMap';
 import { Screens } from '../systems/Screens';
 import { VfxSystem } from '../systems/VfxSystem';
 import { World } from '../systems/World';
@@ -50,6 +51,7 @@ export class Game {
   private readonly vfx: VfxSystem;
   private readonly audio = new AudioSystem();
   private readonly hud: Hud;
+  private readonly forestMap = new ForestMap();
   private readonly screens: Screens;
   private readonly pipeline: RenderPipeline;
   private readonly cameraRig = new CameraRig(this.camera);
@@ -170,6 +172,7 @@ export class Game {
       onPause: () => this.openPause(),
       onRestart: () => this.requestRestart(),
       onCamera: () => this.cycleCameraAngle(),
+      onMap: () => this.toggleMap(),
     });
 
     this.screens = new Screens({
@@ -312,6 +315,13 @@ export class Game {
     if (this.input.consume('view') && screen === 'none') {
       this.applyCameraAngle(this.cameraRig.firstPerson ? 'default' : 'firstPerson', true);
       this.screens.setProgress(this.progress);
+    }
+    if (this.input.consume('map') && screen === 'none') this.toggleMap();
+    if (screen !== 'none' || this.paused) {
+      this.forestMap.setVisible(false);
+      this.hud.setMapVisible(false);
+    } else if (this.forestMap.visible) {
+      this.forestMap.update(this.buildMapState());
     }
 
     if (this.pausedForScreenshot || screen !== 'none' || this.paused) {
@@ -992,6 +1002,37 @@ export class Game {
       };
     }
     return null;
+  }
+
+  private toggleMap(): void {
+    if (this.paused || this.screens.activeScreen !== 'none') return;
+    const visible = this.forestMap.toggle();
+    this.hud.setMapVisible(visible);
+    if (visible) this.forestMap.update(this.buildMapState());
+  }
+
+  private buildMapState() {
+    const points = this.world.getMapPoints();
+    return {
+      player: {
+        x: this.player.group.position.x,
+        z: this.player.group.position.z,
+        facingX: this.player.facing.x,
+        facingZ: this.player.facing.y,
+        name: CONFIG.characters[this.player.character].name,
+      },
+      fireFuel: this.campfire.fuel,
+      cabinStage: this.world.cabinRepairStage,
+      trees: points.trees,
+      rocks: points.rocks,
+      resources: this.resources
+        .filter((r) => r.active)
+        .map((r) => ({ x: r.group.position.x, z: r.group.position.z, kind: r.kind })),
+      infected: this.infected
+        .filter((e) => e.alive)
+        .map((e) => ({ x: e.group.position.x, z: e.group.position.z, kind: e.kind })),
+      nightFactor: this.nightFactor,
+    };
   }
 
   private updateInteractHint(): void {
