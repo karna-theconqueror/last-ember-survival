@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { CharacterAssets } from '../assets/CharacterAssets';
+import { EnvironmentAssets } from '../assets/EnvironmentAssets';
 import { InputController } from '../core/InputController';
 import { Loop } from '../core/Loop';
 import { createRenderer, resizeRenderer } from '../core/Renderer';
 import { Infected } from '../entities/Infected';
 import { Player, type CircleObstacle } from '../entities/Player';
-import { ResourceNode } from '../entities/Resource';
+import { ResourceNode, applyResourceTextures } from '../entities/Resource';
 import { RenderPipeline } from '../systems/RenderPipeline';
 import { AudioSystem } from '../systems/AudioSystem';
 import { Campfire } from '../systems/Campfire';
@@ -40,6 +41,7 @@ export class Game {
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(CONFIG.camera.fov, 1, 0.1, 140);
   private readonly assets = new CharacterAssets();
+  private readonly envAssets = new EnvironmentAssets();
   private readonly input: InputController;
   private readonly world: World;
   private readonly campfire = new Campfire();
@@ -110,6 +112,8 @@ export class Game {
   private pausedForScreenshot = false;
   private reducedMotion = false;
   private screenShake = true;
+  private weatherActive = false;
+  private actionTimer = 0;
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     this.renderer = createRenderer(canvas);
@@ -140,10 +144,16 @@ export class Game {
       this.infected.push(enemy);
       this.scene.add(enemy.group);
     }
-    void this.assets.load().then(() => {
+    void Promise.all([this.assets.load(), this.envAssets.load()]).then(() => {
       this.player.attachAssets(this.assets);
       this.previewPlayer.attachAssets(this.assets);
       for (const enemy of this.infected) enemy.attachAssets(this.assets);
+      if (this.envAssets.ready) {
+        this.world.applyEnvironment(this.envAssets);
+        this.campfire.applyEnvironment(this.envAssets);
+        applyResourceTextures(this.envAssets);
+        this.world.addFruitTrees();
+      }
     });
     this.createResources();
 
@@ -263,11 +273,13 @@ export class Game {
     const screen = this.screens.activeScreen;
     if (screen === 'loading') {
       this.loadingTimer += delta;
-      const assetsDone = this.assets.ready || Boolean(this.assets.error) || this.loadingTimer > 8;
+      const assetsDone = (this.assets.ready || Boolean(this.assets.error))
+        && (this.envAssets.ready || Boolean(this.envAssets.error)) || this.loadingTimer > 8;
       this.screens.setLoadingProgress(Math.min(0.95, this.loadingTimer / 1.2) * (assetsDone ? 1 : 0.85));
       this.campfire.update(delta * 0.4, elapsed, false, false);
       if (this.loadingTimer >= 0.9 && assetsDone) {
         if (this.assets.error) console.warn('[Last Ember] Character GLBs unavailable:', this.assets.error);
+        if (this.envAssets.error) console.warn('[Last Ember] Environment assets unavailable:', this.envAssets.error);
         if (!this.progress.introSeen && !this.pausedForScreenshot) this.startIntro();
         else this.showMenu();
       }
@@ -296,6 +308,11 @@ export class Game {
     this.restartConfirmTimer = Math.max(0, this.restartConfirmTimer - delta);
     if (this.input.consume('restart') && screen === 'none') this.requestRestart();
     if (this.input.consume('camera') && screen === 'none') this.cycleCameraAngle();
+    if (this.input.consume('interact') && screen === 'none') this.handleInteract();
+    if (this.input.consume('view') && screen === 'none') {
+      this.applyCameraAngle(this.cameraRig.firstPerson ? 'default' : 'firstPerson', true);
+      this.screens.setProgress(this.progress);
+    }
 
     if (this.pausedForScreenshot || screen !== 'none' || this.paused) {
       if (this.player.dead) this.player.update(delta, elapsed, this.input, this.aim, this.obstacles);
@@ -314,7 +331,15 @@ export class Game {
     this.updateResources(delta);
     this.updateInfected(delta);
     this.updateArrows(delta);
+    this.actionTimer = Math.max(0, this.actionTimer - delta);
+    this.updateInteractHint();
     this.updateLighting(delta);
+    const storm = this.phase === 'night' && this.day >= 2 && this.nightFactor > 0.55;
+    if (storm !== this.weatherActive) {
+      this.weatherActive = storm;
+      this.world.setWeather(storm);
+    }
+    if (storm) this.world.updateWeather(delta, this.visualTime, this.player.group.position);
     this.vfx.update(delta);
     this.cameraRig.update(
       delta, this.player.group.position, this.obstacles,
@@ -323,6 +348,7 @@ export class Game {
     const occluderTargets = [this.player.group.position];
     for (const enemy of this.infected) if (enemy.alive) occluderTargets.push(enemy.group.position);
     this.world.updateOcclusion(this.camera, occluderTargets, delta);
+    this.world.updateWind(this.visualTime, delta);
     this.screens.updateOffscreenArrows(
       this.camera,
       this.infected.filter((e) => e.alive).map((e) => e.group.position),
@@ -545,6 +571,8 @@ export class Game {
   private applyCameraAngle(id: CameraAngleId, notify = false): void {
     const preset = CONFIG.cameras[id] ?? CONFIG.cameras.default;
     this.progress.cameraAngle = id;
+    this.cameraRig.firstPerson = id === 'firstPerson';
+    this.player.setModelVisible(!this.cameraRig.firstPerson);
     this.cameraRig.setPreset(preset);
     if (this.screens.activeScreen === 'none') {
       this.cameraRig.snapTo(this.player.group.position, this.obstacles);
@@ -566,9 +594,12 @@ export class Game {
     this.applyCameraAngle(this.progress.cameraAngle);
     this.reducedMotion = this.progress.reducedMotion || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.screenShake = this.progress.screenShake;
-    this.tuning.maxDpr = this.progress.quality === 'low' ? 1 : this.progress.quality === 'medium' ? 1.5 : 2;
+    this.tuning.maxDpr = this.progress.quality === 'low' ? 1
+      : this.progress.quality === 'medium' ? 1.5
+      : this.progress.quality === 'ultra' ? 2 : 2;
     this.world.setQuality(this.progress.quality);
     this.pipeline.setQuality(this.progress.quality);
+    this.campfire.setQuality(this.progress.quality);
     this.audio.setVolume(this.progress.volume);
     this.audio.setLevels(this.progress.music, this.progress.sfx);
     this.hud?.setVolume(this.progress.volume);
@@ -875,6 +906,100 @@ export class Game {
       if (this.screenShake && !this.reducedMotion) this.cameraRig.shake(hits > 1 ? 0.28 : 0.16);
       this.hud.flashStatus('#ffe1a6');
     }
+  }
+
+  /** Context-sensitive E interaction: chop trees, pick berries/fruit, repair the home. */
+  private handleInteract(): void {
+    if (this.actionTimer > 0 || this.phase === 'game-over' || this.phase === 'victory' || this.paused) return;
+    const target = this.getInteractTarget();
+    if (!target) return;
+    this.actionTimer = 0.55;
+    target.run();
+  }
+
+  private getInteractTarget(): { label: string; run: () => void } | null {
+    const p = this.player.group.position;
+    const cabinDist = Math.hypot(p.x + 12.5, p.z + 11.5);
+    if (this.world.cabinRepairStage < 4 && cabinDist < 4.6) {
+      return {
+        label: this.player.wood >= 3
+          ? `Press E: Repair cabin (${this.world.cabinRepairStage}/4) — 3 wood`
+          : 'Need 3 wood to repair the cabin — chop nearby trees',
+        run: () => {
+          if (this.player.wood < 3) {
+            this.hud.showToast('Need 3 wood — chop nearby trees with E', '#f5b24c');
+            return;
+          }
+          this.player.wood -= 3;
+          const stage = this.world.cabinRepairStage + 1;
+          this.world.setCabinStage(stage);
+          this.player.playActionClip('build', 0.9);
+          this.vfx.burst(-12.5, 1.4, -11.5, '#e0b06a', 18, 3.5);
+          this.addXp(25);
+          this.score += 30;
+          this.hud.showToast(stage === 4 ? 'Home restored! Shelter complete' : `Cabin repaired ${stage}/4`, '#a6e2c8');
+          this.audio.refuel();
+        },
+      };
+    }
+
+    const bush = this.resources.find(
+      (r) => r.kind === 'berries' && r.active &&
+        Math.hypot(r.group.position.x - p.x, r.group.position.z - p.z) < 2.5,
+    );
+    if (bush) {
+      return {
+        label: 'Press E: Pick berries',
+        run: () => {
+          bush.collect();
+          this.player.berries = Math.min(12, this.player.berries + CONFIG.resource.berriesPerBush);
+          this.player.playActionClip('pick', 0.7);
+          this.vfx.burst(bush.group.position.x, 0.7, bush.group.position.z, '#78b86d', 12, 2.4);
+          this.addXp(CONFIG.progression.xpResource);
+          this.hud.showToast('Picked fresh berries', '#e89a9a');
+        },
+      };
+    }
+
+    const fruit = this.world.nearestFruitTree(p.x, p.z, 3.4);
+    if (fruit && fruit.group.visible) {
+      return {
+        label: 'Press E: Pick fruit from tree',
+        run: () => {
+          fruit.group.visible = false;
+          this.player.berries = Math.min(12, this.player.berries + 2);
+          this.player.playActionClip('pick', 0.75);
+          this.vfx.burst(fruit.x, 2.3, fruit.z, '#d8464e', 14, 2.6);
+          this.addXp(5);
+          this.hud.showToast('Picked fruit from the tree', '#e89a9a');
+        },
+      };
+    }
+
+    const tree = this.world.nearestChoppableTree(p.x, p.z, 3.2);
+    if (tree) {
+      return {
+        label: 'Press E: Chop tree for wood',
+        run: () => {
+          this.world.markTreeChopped(tree.x, tree.z);
+          this.player.wood = Math.min(CONFIG.resource.woodCarryLimit, this.player.wood + 2);
+          this.player.playActionClip('axe', 0.95);
+          this.vfx.burst(tree.x, 1.0, tree.z, '#c89a62', 16, 3);
+          this.addXp(CONFIG.progression.xpResource);
+          this.hud.showToast('Chopped wood +2', '#e0b06a');
+          this.audio.hit(false);
+        },
+      };
+    }
+    return null;
+  }
+
+  private updateInteractHint(): void {
+    if (this.phase === 'menu' || this.phase === 'game-over' || this.phase === 'victory' || this.paused) {
+      this.hud.setInteractHint(null);
+      return;
+    }
+    this.hud.setInteractHint(this.getInteractTarget()?.label ?? null);
   }
 
   private updateCampfire(delta: number): void {

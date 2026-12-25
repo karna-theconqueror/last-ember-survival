@@ -33,7 +33,7 @@ export type PersistentState = {
   volume: number;
   reducedMotion: boolean;
   screenShake: boolean;
-  quality: 'low' | 'medium' | 'high';
+  quality: 'low' | 'medium' | 'high' | 'ultra';
   music: number;
   sfx: number;
   cameraAngle: CameraAngleId;

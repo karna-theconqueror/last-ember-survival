@@ -234,8 +234,9 @@ export const CONFIG = {
   cameras: {
     default: { label: 'THIRD PERSON', distance: 7.4, pitch: 0.34, height: 1.4, fov: 55 },
     close: { label: 'OVER SHOULDER', distance: 5.0, pitch: 0.24, height: 1.5, fov: 58 },
-    high: { label: 'TACTICAL', distance: 12.0, pitch: 0.72, height: 1.2, fov: 52 },
+    high: { label: 'CINEMATIC', distance: 12.0, pitch: 0.72, height: 1.2, fov: 52 },
     wide: { label: 'WIDE', distance: 10.0, pitch: 0.42, height: 1.6, fov: 58 },
+    firstPerson: { label: 'FIRST PERSON', distance: 0.1, pitch: 0.12, height: 1.55, fov: 72 },
   } as const,
 };
 

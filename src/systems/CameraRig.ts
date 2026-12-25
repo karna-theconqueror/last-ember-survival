@@ -16,6 +16,7 @@ export class CameraRig {
   height: number;
   private currentDistance: number;
   private shakeAmount = 0;
+  firstPerson = false;
   private readonly desiredPosition = new THREE.Vector3();
   private readonly lookTarget = new THREE.Vector3();
   private readonly shakeOffset = new THREE.Vector3();
@@ -57,6 +58,7 @@ export class CameraRig {
   }
 
   getOffset(): [number, number, number] {
+    if (this.firstPerson) return [0, this.height, 0];
     const horiz = this.currentDistance * Math.cos(this.pitch);
     return [Math.sin(this.yaw) * horiz, this.height + this.currentDistance * Math.sin(this.pitch), Math.cos(this.yaw) * horiz];
   }
@@ -78,6 +80,12 @@ export class CameraRig {
     reducedMotion = false,
     shakeEnabled = true,
   ): void {
+    if (this.firstPerson) {
+      this.computeDesired(target);
+      this.camera.position.copy(this.desiredPosition);
+      this.camera.lookAt(this.lookAtPoint(target));
+      return;
+    }
     const horiz = this.distance * Math.cos(this.pitch);
     const allowed = this.clearDistance(target, horiz, obstacles);
     const factor = 1 - Math.exp(-delta / Math.max(0.001, lag));
@@ -98,6 +106,14 @@ export class CameraRig {
   }
 
   private computeDesired(target: THREE.Vector3): void {
+    if (this.firstPerson) {
+      this.desiredPosition.set(
+        target.x - Math.sin(this.yaw) * 0.18,
+        target.y + this.height,
+        target.z - Math.cos(this.yaw) * 0.18,
+      );
+      return;
+    }
     const horiz = this.currentDistance * Math.cos(this.pitch);
     const vertical = this.height + this.currentDistance * Math.sin(this.pitch);
     this.desiredPosition.set(
@@ -108,6 +124,13 @@ export class CameraRig {
   }
 
   private lookAtPoint(target: THREE.Vector3): THREE.Vector3 {
+    if (this.firstPerson) {
+      return this.lookTarget.set(
+        target.x - Math.sin(this.yaw) * 10,
+        target.y + this.height - 0.35,
+        target.z - Math.cos(this.yaw) * 10,
+      );
+    }
     // Look slightly ahead of the survivor so the next decision is framed.
     return this.lookTarget.set(
       target.x - Math.sin(this.yaw) * 1.2,

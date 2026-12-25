@@ -96,6 +96,7 @@
 
       <div id="offscreen-arrows" aria-hidden="true"></div>
       <div id="status-line" role="status">Gather wood and berries before nightfall</div>
+      <div id="interact-hint" class="hidden">Press E</div>
       <div id="tutorial-card" class="tutorial-card hidden">
         <strong id="tutorial-title">TUTORIAL</strong>
         <span id="tutorial-count">1 / 6</span>
@@ -185,6 +186,7 @@
               <div><kbd>W A S D</kbd> Move</div><div><kbd>Mouse</kbd> Aim</div>
               <div><kbd>Click</kbd> / <kbd>J</kbd> Attack</div><div><kbd>Shift</kbd> Sprint</div>
               <div><kbd>Space</kbd> Dodge</div><div><kbd>Q</kbd> Eat berries</div>
+              <div><kbd>E</kbd> Chop / pick / build</div><div><kbd>V</kbd> First person</div>
               <div><kbd>Hold Click</kbd> Bow draw (Hunter)</div><div><kbd>P</kbd> Pause · <kbd>R</kbd> Restart</div>
             </div>
             <div id="howto-touch-controls" class="controls touch">
@@ -255,8 +257,9 @@
                   <select id="setting-camera">
                     <option value="default">Third Person</option>
                     <option value="close">Over Shoulder</option>
-                    <option value="high">Tactical</option>
+                    <option value="high">Cinematic</option>
                     <option value="wide">Wide</option>
+                    <option value="firstPerson">First Person</option>
                   </select>
                 </label>
                 <label>Screen shake <input id="setting-screen-shake" type="checkbox" checked /></label>
@@ -268,7 +271,7 @@
               </div>
               <div class="settings-pane" data-pane="graphics">
                 <label>Graphics quality
-                  <select id="setting-quality"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select>
+                  <select id="setting-quality"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="ultra">Ultra</option></select>
                 </label>
               </div>
               <div class="settings-pane" data-pane="accessibility">
@@ -280,7 +283,7 @@
               <div><kbd>W A S D</kbd> Move</div><div><kbd>Click</kbd> / <kbd>J</kbd> Attack</div>
               <div><kbd>Shift</kbd> Sprint</div><div><kbd>Space</kbd> Dodge</div>
               <div><kbd>Q</kbd> Eat</div><div><kbd>P</kbd> Pause</div>
-              <div><kbd>C</kbd> / <kbd>◎</kbd> Camera angle</div>
+              <div><kbd>C</kbd> / <kbd>◎</kbd> Camera angle</div><div><kbd>E</kbd> Interact · <kbd>V</kbd> First person</div>
             </div>
             <button id="settings-back" class="secondary-button" type="button">BACK</button>
           </div>

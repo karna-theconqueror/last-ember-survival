@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CONFIG } from '../game/config';
+import type { EnvironmentAssets } from '../assets/EnvironmentAssets';
 
 export type ResourceKind = 'wood' | 'berries';
 
@@ -60,6 +61,27 @@ const shared = {
   woodRing: new THREE.MeshBasicMaterial({ color: '#e0b06a', transparent: true, opacity: 0.4, side: THREE.DoubleSide }),
   berryRing: new THREE.MeshBasicMaterial({ color: '#e96b70', transparent: true, opacity: 0.4, side: THREE.DoubleSide }),
 };
+
+/** Swap flat resource colours for the same CC0 PBR maps used by the forest. */
+export function applyResourceTextures(assets: EnvironmentAssets): void {
+  const bark = assets.getTexture('knotted_pine_bark_diffuse');
+  const barkNormal = assets.getTexture('knotted_pine_bark_nor_gl');
+  if (bark) {
+    shared.bark.map = bark;
+    shared.bark.normalMap = barkNormal;
+    shared.bark.color.set('#c7ad94');
+    shared.bark.needsUpdate = true;
+  }
+  const leaves = assets.getTexture('leafy_grass_diffuse');
+  const leavesNormal = assets.getTexture('leafy_grass_mask');
+  if (leaves) {
+    shared.leaf.map = leaves;
+    shared.leaf.bumpMap = leavesNormal;
+    shared.leaf.color.set('#7ea06e');
+    shared.leaf.flatShading = false;
+    shared.leaf.needsUpdate = true;
+  }
+}
 
 export class ResourceNode {
   readonly group = new THREE.Group();

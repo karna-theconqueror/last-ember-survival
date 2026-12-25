@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { CONFIG } from '../game/config';
+import type { EnvironmentAssets } from '../assets/EnvironmentAssets';
 
-const EMBER_COUNT = 28;
-const SMOKE_COUNT = 16;
+const EMBER_COUNT = 64;
+const SMOKE_COUNT = 28;
 
 export class Campfire {
   readonly group = new THREE.Group();
@@ -11,6 +12,8 @@ export class Campfire {
   private readonly flameGroup = new THREE.Group();
   private readonly flames: THREE.Mesh[] = [];
   private readonly flameMaterials: THREE.MeshBasicMaterial[] = [];
+  private readonly stoneMat: THREE.MeshStandardMaterial;
+  private readonly logMat: THREE.MeshStandardMaterial;
   private readonly light: THREE.PointLight;
   private readonly glowRing: THREE.Mesh;
   private readonly glowMaterial: THREE.MeshBasicMaterial;
@@ -26,9 +29,11 @@ export class Campfire {
   private readonly textures: THREE.Texture[] = [];
 
   constructor() {
-    const stoneMat = new THREE.MeshStandardMaterial({ color: '#5b5d58', roughness: 0.95, flatShading: true });
+    const stoneMat = new THREE.MeshStandardMaterial({ color: '#7f8079', roughness: 0.95 });
     const logMat = new THREE.MeshStandardMaterial({ color: '#5b3a22', roughness: 0.92 });
     const charMat = new THREE.MeshStandardMaterial({ color: '#241d18', roughness: 1 });
+    this.stoneMat = stoneMat;
+    this.logMat = logMat;
     this.materials.push(stoneMat, logMat, charMat);
 
     const stoneGeo = new THREE.DodecahedronGeometry(0.28, 0);
@@ -61,30 +66,40 @@ export class Campfire {
       this.group.add(log);
     }
 
+    // Layered additive flame billboards with a turbulent procedural alpha silhouette.
+    const flameTexture = this.createFlameTexture();
+    this.textures.push(flameTexture);
+    const flameGeo = new THREE.PlaneGeometry(0.95, 1.55);
+    this.geometries.push(flameGeo);
     const flameSpecs = [
-      { color: '#ff6a1f', radius: 0.42, height: 1.25, y: 0.65 },
-      { color: '#ffae2b', radius: 0.3, height: 0.95, y: 0.56 },
-      { color: '#fff0a8', radius: 0.18, height: 0.62, y: 0.42 },
+      { color: '#ff5c17', scale: 1.1, y: 0.72 },
+      { color: '#ff8f24', scale: 0.92, y: 0.68 },
+      { color: '#ffbc3c', scale: 0.75, y: 0.6 },
+      { color: '#ffe082', scale: 0.58, y: 0.5 },
+      { color: '#fff4c4', scale: 0.42, y: 0.42 },
     ];
-    for (const spec of flameSpecs) {
-      const geo = new THREE.ConeGeometry(spec.radius, spec.height, 7);
+    flameSpecs.forEach((spec, i) => {
       const mat = new THREE.MeshBasicMaterial({
+        map: flameTexture,
         color: spec.color,
         transparent: true,
-        opacity: 0.85,
+        opacity: 0.68,
         depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
       });
-      const flame = new THREE.Mesh(geo, mat);
+      const flame = new THREE.Mesh(flameGeo, mat);
       flame.position.y = spec.y;
-      this.geometries.push(geo);
+      flame.scale.setScalar(spec.scale);
+      flame.rotation.y = (i / flameSpecs.length) * Math.PI;
       this.materials.push(mat);
       this.flameMaterials.push(mat);
       this.flames.push(flame);
       this.flameGroup.add(flame);
-    }
+    });
     this.group.add(this.flameGroup);
 
-    this.light = new THREE.PointLight('#ff9d43', 30, 17, 1.7);
+    this.light = new THREE.PointLight('#ff9d43', 30, 19, 1.6);
     this.light.position.set(0, 1.5, 0);
     this.light.castShadow = false;
     this.group.add(this.light);
@@ -162,6 +177,64 @@ export class Campfire {
     this.materials.push(smokeMat);
   }
 
+  private createFlameTexture(): THREE.CanvasTexture {
+    const canvas = document.createElement('canvas');
+    canvas.width = 128;
+    canvas.height = 256;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Could not create flame texture.');
+    const image = ctx.createImageData(128, 256);
+    for (let y = 0; y < 256; y += 1) {
+      const v = 1 - y / 256; // 0 bottom -> 1 tip
+      for (let x = 0; x < 128; x += 1) {
+        const u = (x / 128 - 0.5) * 2;
+        const sway = Math.sin(v * 9) * 0.11 * v + Math.sin(v * 21 + 1.3) * 0.045 * v;
+        const width = Math.pow(1 - v, 0.72) * (0.85 + Math.sin(v * 15) * 0.09);
+        const dist = Math.abs(u - sway) / Math.max(0.001, width);
+        const noise = 0.5 + 0.5 * Math.sin(x * 0.31 + y * 0.17) * Math.cos(y * 0.11 - x * 0.09);
+        const alpha = THREE.MathUtils.clamp((1 - dist) * 1.6 - v * 0.25 - noise * 0.18, 0, 1);
+        const core = THREE.MathUtils.clamp(1 - dist * 1.25 - v * 0.5, 0, 1);
+        const idx = (y * 128 + x) * 4;
+        image.data[idx] = 255;
+        image.data[idx + 1] = Math.floor(110 + core * 140);
+        image.data[idx + 2] = Math.floor(25 + core * 120);
+        image.data[idx + 3] = Math.floor(alpha * 255);
+      }
+    }
+    ctx.putImageData(image, 0, 0);
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    return texture;
+  }
+
+  /** Upgrade stone ring and logs with real CC0 PBR maps when environment assets load. */
+  applyEnvironment(assets: EnvironmentAssets): void {
+    const rockDiff = assets.getTexture('mossy_rock_diffuse');
+    const rockNorm = assets.getTexture('mossy_rock_nor_gl');
+    const barkDiff = assets.getTexture('knotted_pine_bark_diffuse');
+    const barkNorm = assets.getTexture('knotted_pine_bark_nor_gl');
+    if (rockDiff) {
+      this.stoneMat.map = rockDiff;
+      this.stoneMat.normalMap = rockNorm;
+      this.stoneMat.color.set('#c8c8c0');
+      this.stoneMat.needsUpdate = true;
+    }
+    if (barkDiff) {
+      this.logMat.map = barkDiff;
+      this.logMat.normalMap = barkNorm;
+      this.logMat.color.set('#b79a80');
+      this.logMat.needsUpdate = true;
+    }
+  }
+
+  setQuality(quality: 'low' | 'medium' | 'high' | 'ultra'): void {
+    this.light.castShadow = quality === 'high' || quality === 'ultra';
+    if (this.light.castShadow) {
+      this.light.shadow.mapSize.set(quality === 'ultra' ? 1024 : 512, quality === 'ultra' ? 1024 : 512);
+      this.light.shadow.bias = -0.002;
+    }
+  }
+
   get burning(): boolean {
     return this.fuel > 0;
   }
@@ -198,9 +271,12 @@ export class Campfire {
     );
     this.flameGroup.rotation.y = elapsed * 0.9;
     for (let i = 0; i < this.flames.length; i += 1) {
-      this.flames[i].position.x = Math.sin(elapsed * 7 + i * 2.1) * 0.06;
-      this.flames[i].position.z = Math.cos(elapsed * 6 + i * 1.7) * 0.06;
-      this.flameMaterials[i].opacity = 0.65 + power * 0.3;
+      const flick = Math.sin(elapsed * (9 + i * 1.7) + i * 2.1);
+      this.flames[i].position.x = flick * 0.055;
+      this.flames[i].position.z = Math.cos(elapsed * 7 + i * 1.7) * 0.055;
+      this.flames[i].rotation.z = flick * 0.12;
+      this.flames[i].scale.y = (0.88 + flick * 0.16) * (0.5 + power * 0.55);
+      this.flameMaterials[i].opacity = (0.45 + power * 0.4) * (1 - i * 0.06);
     }
     this.glowMaterial.opacity = 0.12 + power * 0.16 + Math.sin(elapsed * 3) * 0.02;
 

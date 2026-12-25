@@ -76,6 +76,8 @@ export class Player {
   private walkBlend = 0;
   private sprintBlend = 0;
   private eatTimer = 0;
+  private actionAnimTimer = 0;
+  private actionAnimClip: ClipName | null = null;
   private pickupTimer = 0;
   private hurtTimer = 0;
   private deathTimer = 0;
@@ -318,6 +320,17 @@ export class Player {
     this.bodyRoot.visible = false; // Hide procedural fallback while real GLB is active.
   }
 
+  setModelVisible(visible: boolean): void {
+    this.locomotionPivot.visible = visible;
+    this.bodyRoot.visible = visible && !this.glbRig;
+  }
+
+  /** Play a one-shot survival action clip (chopping, picking fruit, building). */
+  playActionClip(clip: ClipName, duration: number): void {
+    this.actionAnimClip = clip;
+    this.actionAnimTimer = duration;
+  }
+
   /** Character Select preview: keep the Idle animation playing each frame. */
   updatePreview(delta: number): void {
     this.mixer?.update(delta);
@@ -386,6 +399,8 @@ export class Player {
     this.walkBlend = 0;
     this.sprintBlend = 0;
     this.eatTimer = 0;
+    this.actionAnimTimer = 0;
+    this.actionAnimClip = null;
     this.pickupTimer = 0;
     this.hurtTimer = 0;
     this.deathTimer = 0;
@@ -481,6 +496,7 @@ export class Player {
     this.swingTimer = Math.max(0, this.swingTimer - delta);
     this.hurtFlash = Math.max(0, this.hurtFlash - delta);
     this.eatTimer = Math.max(0, this.eatTimer - delta);
+    this.actionAnimTimer = Math.max(0, this.actionAnimTimer - delta);
     this.pickupTimer = Math.max(0, this.pickupTimer - delta);
     this.hurtTimer = Math.max(0, this.hurtTimer - delta);
 
@@ -577,7 +593,9 @@ export class Player {
     if (this.dashTimer > 0) this.playGlbClip('dodge', { fade: 0.12, timeScale: 1.6 });
     else if (this.hurtTimer > 0) this.playGlbClip('hurt', { fade: 0.1, loop: false });
     else if (this.eatTimer > 0) this.playGlbClip('eat', { fade: 0.15 });
-    else if (this.swingTimer > 0) {
+    else if (this.actionAnimTimer > 0 && this.actionAnimClip) {
+      this.playGlbClip(this.actionAnimClip, { fade: 0.1, loop: false, timeScale: 1.15 });
+    } else if (this.swingTimer > 0) {
       const weaponClip: ClipName = this.character === 'lumberjack' ? 'axe'
         : this.character === 'hunter' ? 'bow' : 'attack';
       this.playGlbClip(weaponClip, { fade: 0.06, loop: false, timeScale: 2.2 });

@@ -54,7 +54,7 @@ export class Hud {
       'fire-num', 'wood-value', 'berries-value', 'status-line', 'damage-vignette',
       'night-vignette', 'mute-button', 'pause-button', 'restart-button', 'camera-button',
       'volume-slider', 'level-value', 'xp-fill', 'xp-value',
-      'ability-label', 'ability-value', 'arrow-row', 'arrows-value',
+      'ability-label', 'ability-value', 'arrow-row', 'arrows-value', 'interact-hint',
       'boss-bar', 'boss-name', 'boss-hp-fill', 'avatar-mark', 'character-name', 'objective-list',
       'hud', 'vitals', 'touch-controls',
     ];
@@ -144,6 +144,12 @@ export class Hud {
       this.el['status-line'].textContent = toast;
     }
     this.nightVignette.style.opacity = state.phase === 'night' ? '0.85' : '0';
+  }
+
+  setInteractHint(text: string | null): void {
+    const el = this.el['interact-hint'];
+    el.classList.toggle('hidden', !text);
+    if (text) el.textContent = text;
   }
 
   flashDamage(intensity = 1): void {

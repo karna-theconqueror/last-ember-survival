@@ -7,7 +7,7 @@ export type RigModel = 'maleRanger' | 'malePeasant' | 'femaleRanger' | 'femalePe
 
 export type ClipName =
   | 'idle' | 'walk' | 'run' | 'attack' | 'axe' | 'bow' | 'hurt' | 'death'
-  | 'dodge' | 'eat' | 'zombieIdle' | 'zombieWalk' | 'zombieAttack';
+  | 'dodge' | 'eat' | 'pick' | 'build' | 'zombieIdle' | 'zombieWalk' | 'zombieAttack';
 
 export type RigOptions = {
   /** Keep the hunter's dark hood; unhooded survivors get a real face and hair. */
@@ -35,6 +35,8 @@ const CLIP_MAP: Record<ClipName, string> = {
   death: 'Death01',
   dodge: 'Roll',
   eat: 'Consume',
+  pick: 'PickUp_Table',
+  build: 'TreeChopping_Loop',
   zombieIdle: 'Zombie_Idle_Loop',
   zombieWalk: 'Zombie_Walk_Fwd_Loop',
   zombieAttack: 'Zombie_Scratch',
@@ -145,6 +147,8 @@ export class CharacterAssets {
       }
     }
 
+    if (isPeasant) this.attachHands(root, prefix);
+
     const hood = root.getObjectByName(`${prefix}Head_Hood`);
     if (hood) hood.visible = options.hood !== false;
 
@@ -175,6 +179,53 @@ export class CharacterAssets {
     if (options.backpack) this.attachBackpack(root);
     if (options.heartBadge) this.attachHeartBadge(root);
     return root;
+  }
+
+  /** Peasant sleeves stop at the forearm; restore the matching sculpted hands from the base rig. */
+  private attachHands(root: THREE.Group, prefix: string): void {
+    const rangerArms = root.getObjectByName(`${prefix}Arms`);
+    if (!(rangerArms instanceof THREE.SkinnedMesh)) return;
+    const bones = rangerArms.skeleton.bones;
+    const handJoints = new Set<number>();
+    bones.forEach((bone, i) => {
+      if (/^(lowerarm_|hand_|index_|middle_|ring_|pinky_|thumb_)/.test(bone.name)) handJoints.add(i);
+    });
+    const geo = rangerArms.geometry;
+    const idx = geo.index;
+    const skin = geo.attributes.skinIndex;
+    if (!idx || !skin) return;
+    const kept: number[] = [];
+    for (let i = 0; i < idx.count; i += 3) {
+      const a = idx.getX(i), b = idx.getX(i + 1), c = idx.getX(i + 2);
+      if (handJoints.has(skin.getX(a)) && handJoints.has(skin.getX(b)) && handJoints.has(skin.getX(c))) {
+        kept.push(a, b, c);
+      }
+    }
+    if (!kept.length) return;
+    const used = new Map<number, number>();
+    const remap: number[] = [];
+    for (const src of kept) {
+      let dst = used.get(src);
+      if (dst === undefined) { dst = used.size; used.set(src, dst); remap.push(src); }
+    }
+    const out = new THREE.BufferGeometry();
+    for (const name of ['position', 'normal', 'uv', 'skinIndex', 'skinWeight']) {
+      const attr = geo.attributes[name];
+      if (!attr) continue;
+      const arr = new Float32Array(remap.length * attr.itemSize);
+      const component = (a: THREE.BufferAttribute | THREE.InterleavedBufferAttribute, v: number, k: number) =>
+        k === 0 ? a.getX(v) : k === 1 ? a.getY(v) : k === 2 ? a.getZ(v) : a.getW(v);
+      for (let i = 0; i < remap.length; i++) {
+        for (let k = 0; k < attr.itemSize; k++) arr[i * attr.itemSize + k] = component(attr, remap[i], k);
+      }
+      out.setAttribute(name, new THREE.BufferAttribute(arr, attr.itemSize));
+    }
+    out.setIndex(kept.map((src) => used.get(src)!));
+    const hands = rangerArms.clone();
+    hands.geometry = out;
+    hands.visible = true;
+    hands.material = new THREE.MeshStandardMaterial({ color: '#a87a52', roughness: 0.88 });
+    root.add(hands);
   }
 
   /** Attach the CC0 Quaternius face, eyes, brows and hairstyle to the Head bone. */

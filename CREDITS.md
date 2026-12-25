@@ -18,8 +18,17 @@ stays female; each survivor, zombie type and boss has a distinct outfit/tint.
 Compression: outfit and head GLBs use `gltf-transform resize` (384 px) and `webp`
 (quality 80) — meshopt quantization was intentionally skipped on skinned meshes
 because it corrupted their modular outfit parts. `animations.glb` uses
-`EXT_meshopt_compression`. Total character assets ≈ 11.9 MB (well under the 25 MB
-first-download budget).
+`EXT_meshopt_compression`. Total character assets ≈ 11.9 MB.
+
+## Environment (Poly Haven, CC0)
+
+| Asset | Source | Licence | Files |
+|---|---|---|---|
+| `forest_ground_04`, `brown_mud_leaves_01`, `knotted_pine_bark`, `mossy_rock`, `oak_wood_planks`, `leafy_grass` (diffuse/normal/roughness/mask, resized to 512 px WebP) | [Poly Haven](https://polyhaven.com/textures) | **CC0 1.0 Universal** | `public/assets/textures/*.webp` |
+| `fern_02`, `grass_medium_01`, `rock_moss_set_01`, `tree_stump_01`, `dead_tree_trunk` (1k glTF → GLB, 384 px WebP + meshopt) | [Poly Haven](https://polyhaven.com/models) | **CC0 1.0 Universal** | `public/assets/env/{fern,grass,rocks,stump,log}.glb` |
+| Pine needle branch card (`pine_branch.webp`) and campfire flame sprite, procedural sky/flame shaders, rain streaks | Generated in this project | Original / CC0 derivative | `public/assets/textures/pine_branch.webp`, `src/systems/{World,Campfire}.ts` |
+
+Total first download ≈ 14.8 MB (assets + JS/CSS), under the 25 MB budget.
 
 ## Libraries & Tools
 

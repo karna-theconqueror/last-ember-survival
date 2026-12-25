@@ -24,8 +24,8 @@ export class RenderPipeline {
     this.composer.addPass(new OutputPass());
   }
 
-  setQuality(quality: 'low' | 'medium' | 'high'): void {
-    this.bloomEnabled = quality === 'high';
+  setQuality(quality: 'low' | 'medium' | 'high' | 'ultra'): void {
+    this.bloomEnabled = quality === 'high' || quality === 'ultra';
   }
 
   resize(width: number, height: number): void {
