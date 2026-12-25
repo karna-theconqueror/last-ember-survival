@@ -27,8 +27,10 @@ because it corrupted their modular outfit parts. `animations.glb` uses
 | `forest_ground_04`, `brown_mud_leaves_01`, `knotted_pine_bark`, `mossy_rock`, `oak_wood_planks`, `leafy_grass` (diffuse/normal/roughness/mask, resized to 512 px WebP) | [Poly Haven](https://polyhaven.com/textures) | **CC0 1.0 Universal** | `public/assets/textures/*.webp` |
 | `fern_02`, `grass_medium_01`, `rock_moss_set_01`, `tree_stump_01`, `dead_tree_trunk` (1k glTF → GLB, 384 px WebP + meshopt) | [Poly Haven](https://polyhaven.com/models) | **CC0 1.0 Universal** | `public/assets/env/{fern,grass,rocks,stump,log}.glb` |
 | Pine needle branch card (`pine_branch.webp`) and campfire flame sprite, procedural sky/flame shaders, rain streaks | Generated in this project | Original / CC0 derivative | `public/assets/textures/pine_branch.webp`, `src/systems/{World,Campfire}.ts` |
+| Amazon rainforest trees, palms, undergrowth (`jungle.glb`) and animated macaw / capybara / caiman / butterfly (`wildlife.glb`) | Authored in **Blender 5.3** via `scripts/build-amazon.py`, using CC0 Poly Haven bark texture and generated leaf-card textures | Original / CC0 derivative | `public/assets/amazon/*.glb`, `public/assets/textures/{jungle_leaves,palm_frond}.webp` |
+| Animated Amazon river water shader, banks, lily pads and river/wildlife map layer | Generated in this project | Original | `src/systems/{World,ForestMap}.ts`, `src/entities/Wildlife.ts` |
 
-Total first download ≈ 14.8 MB (assets + JS/CSS), under the 25 MB budget.
+Total first download ≈ 15.3 MB (assets + JS/CSS), under the 25 MB budget.
 
 ## Libraries & Tools
 

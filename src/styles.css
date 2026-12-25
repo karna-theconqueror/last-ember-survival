@@ -228,6 +228,7 @@ html, body {
 .dot.player { background: #f5b24c; }.dot.fire { background: #ff7a3d; }.dot.cabin { background: #c8a06c; border-radius: 2px; }
 .dot.tower { background: #8c7a68; border-radius: 2px; }.dot.wood { background: #9c6b3f; border-radius: 2px; }
 .dot.berry { background: #e25249; }.dot.tree { background: #3c6b48; }.dot.enemy { background: #ff3b3b; }
+.dot.river { background: #2f7d7a; }.dot.animal { background: #d7c46b; }
 
 .tutorial-card {
   position: absolute; top: 118px; right: max(14px, env(safe-area-inset-right));

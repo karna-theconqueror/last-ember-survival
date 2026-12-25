@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CONFIG } from '../game/config';
 import type { CircleObstacle } from '../entities/Player';
 import type { EnvironmentAssets, EnvTexture } from '../assets/EnvironmentAssets';
@@ -50,6 +49,7 @@ export class World {
     scale: number;
     trunkMat: THREE.MeshStandardMaterial;
     canopyMat: THREE.MeshStandardMaterial;
+    fadeMaterials?: THREE.MeshStandardMaterial[];
     opacity: number;
     group?: THREE.Group;
   }> = [];
@@ -76,6 +76,7 @@ export class World {
   private cabin: THREE.Group | null = null;
   private cabinStage = 0;
   private cabinLight: THREE.PointLight | null = null;
+  private waterMaterial: THREE.ShaderMaterial | null = null;
   private readonly fruitTrees: Array<{ x: number; z: number; group: THREE.Group }> = [];
   private readonly choppableTrees: Array<{ x: number; z: number; cooldown: number }> = [];
 
@@ -222,6 +223,12 @@ export class World {
     this.hemi.intensity = 1.5 - t * 0.55;
     this.starMaterial.opacity = Math.max(0, (t - 0.3) / 0.7) * 0.9;
     this.moonMaterial.opacity = Math.max(0, (t - 0.25) / 0.75) * 0.95;
+    if (this.waterMaterial) {
+      const u = this.waterMaterial.uniforms;
+      u.uFogColor.value.copy(this.fog.color);
+      u.uFogNear.value = this.fog.near;
+      u.uFogFar.value = this.fog.far;
+    }
   }
 
   setWeather(active: boolean): void {
@@ -349,95 +356,241 @@ export class World {
     return out;
   }
 
-  /** Realistic bark trunk + three crossed alpha-tested pine needle cards per tree. */
+  /** Amazon rainforest: Blender-authored buttress trees, palms and dense undergrowth. */
   private replaceForest(assets: EnvironmentAssets): void {
     for (const obj of this.legacyForest) obj.visible = false;
-    const trunkGeo = new THREE.CylinderGeometry(0.09, 0.30, 7.8, 7);
-    trunkGeo.translate(0, 3.9, 0);
-    const trunkMat = new THREE.MeshStandardMaterial({
-      map: assets.getTexture('knotted_pine_bark_diffuse'),
-      normalMap: assets.getTexture('knotted_pine_bark_nor_gl'),
-      color: '#b49c86', roughness: 0.95,
-    });
-    const card = new THREE.PlaneGeometry(4.0, 6.8);
-    card.translate(0, 4.7, 0);
-    const cards: THREE.BufferGeometry[] = [];
-    for (let i = 0; i < 3; i += 1) {
-      const c = card.clone();
-      c.rotateY((i * Math.PI) / 3);
-      cards.push(c);
-    }
-    const branchGeo = mergeGeometries(cards, false);
-    for (const c of cards) c.dispose();
-    card.dispose();
-    if (!branchGeo) return;
-    const branchMat = new THREE.MeshStandardMaterial({
-      map: assets.getTexture('pine_branch'),
-      alphaTest: 0.32,
-      side: THREE.DoubleSide,
-      color: '#93a895',
-      roughness: 0.94,
-      metalness: 0,
-    });
-    this.disposables.push(trunkGeo, trunkMat, branchGeo, branchMat);
-
-    const count = 300;
+    const jungle = assets.getModel('jungle');
+    if (!jungle) return;
     const rng = createLocalRng(9187);
-    const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, count);
-    const branches = new THREE.InstancedMesh(branchGeo, branchMat, count);
-    trunks.castShadow = true;
-    trunks.receiveShadow = true;
-    branches.castShadow = true;
-    branches.receiveShadow = true;
-    const dummy = new THREE.Object3D();
-    const tint = new THREE.Color();
-    for (let i = 0; i < count; i += 1) {
+    const variants = ['JungleTree_A', 'JungleTree_B', 'JungleTree_C', 'PalmTree_A', 'PalmTree_B'];
+    const undergrowth = ['Undergrowth_A', 'Undergrowth_B'];
+
+    const placements: Array<{ x: number; z: number; scale: number; yaw: number }> = [];
+    for (let i = 0; i < 300; i += 1) {
       const angle = rng() * Math.PI * 2;
       const radius = CONFIG.arenaRadius + 1.0 + rng() * 25;
       const x = Math.cos(angle) * radius;
       const z = Math.sin(angle) * radius;
-      const scale = 0.78 + rng() * 0.82;
-      dummy.position.set(x, -0.2, z);
-      dummy.rotation.set(0, rng() * Math.PI * 2, 0);
-      dummy.scale.set(scale * (0.85 + rng() * 0.3), scale, scale * (0.85 + rng() * 0.3));
-      dummy.updateMatrix();
-      trunks.setMatrixAt(i, dummy.matrix);
-      branches.setMatrixAt(i, dummy.matrix);
-      tint.setHSL(0.34 + rng() * 0.04, 0.14 + rng() * 0.14, 0.62 + rng() * 0.26);
-      branches.setColorAt(i, tint);
-    }
-    trunks.instanceMatrix.needsUpdate = true;
-    branches.instanceMatrix.needsUpdate = true;
-    if (branches.instanceColor) branches.instanceColor.needsUpdate = true;
-    this.group.add(trunks, branches);
-    this.windObjects.push({ mesh: branches, phase: 0.6, amp: 0.006 });
-    for (const tree of this.innerTrees) this.choppableTrees.push({ x: tree.x, z: tree.z, cooldown: 0 });
-    for (let i = 0; i < 16; i += 1) {
-      const a = (i / 16) * Math.PI * 2 + 0.13;
-      const r = CONFIG.arenaRadius + 1.4;
-      this.choppableTrees.push({ x: Math.cos(a) * r, z: Math.sin(a) * r, cooldown: 0 });
+      if (this.isInRiver(x, z, 3.5)) continue; // keep the river channel open
+      placements.push({ x, z, scale: 0.72 + rng() * 0.75, yaw: rng() * Math.PI * 2 });
     }
 
-    // Landmark inner trees: same realistic pine with per-tree materials for occlusion fade.
+    const dummy = new THREE.Object3D();
+    const buckets = variants.map(() => [] as typeof placements);
+    placements.forEach((p, i) => buckets[i % variants.length].push(p));
+    variants.forEach((name, v) => {
+      const template = jungle.getObjectByName(name);
+      if (!template || !buckets[v].length) return;
+      template.updateMatrixWorld(true);
+      const inv = template.matrixWorld.clone().invert();
+      const parts: Array<{ geometry: THREE.BufferGeometry; material: THREE.Material; local: THREE.Matrix4 }> = [];
+      template.traverse((o) => {
+        if (o instanceof THREE.Mesh) {
+          parts.push({
+            geometry: o.geometry,
+            material: Array.isArray(o.material) ? o.material[0] : o.material,
+            local: inv.clone().multiply(o.matrixWorld),
+          });
+        }
+      });
+      for (const part of parts) {
+        const inst = new THREE.InstancedMesh(part.geometry, part.material, buckets[v].length);
+        inst.castShadow = true;
+        inst.receiveShadow = true;
+        buckets[v].forEach((p, j) => {
+          dummy.position.set(p.x, -0.25, p.z);
+          dummy.rotation.set(0, p.yaw, 0);
+          dummy.scale.setScalar(p.scale);
+          dummy.updateMatrix();
+          inst.setMatrixAt(j, dummy.matrix.clone().multiply(part.local));
+        });
+        inst.instanceMatrix.needsUpdate = true;
+        this.group.add(inst);
+        if (part.material.alphaTest > 0) this.windObjects.push({ mesh: inst, phase: v * 1.4, amp: 0.005 });
+      }
+    });
+
+    // Landmark inner rainforest trees with per-tree fade materials for camera occlusion.
     for (const tree of this.innerTrees) {
       const holder = tree as typeof tree & { group?: THREE.Group };
       if (!holder.group) continue;
       for (const child of [...holder.group.children]) {
         if (child.userData.legacyCanopy) holder.group.remove(child);
       }
-      const canopyMat = branchMat.clone();
-      const canopy = new THREE.Mesh(branchGeo, canopyMat);
-      canopy.userData.legacyCanopy = true;
-      canopy.castShadow = true;
-      canopy.scale.setScalar(1.1);
-      holder.group.add(canopy);
-      tree.trunkMat.map = trunkMat.map;
-      tree.trunkMat.normalMap = trunkMat.normalMap;
-      tree.trunkMat.color.set('#b49c86');
-      tree.trunkMat.needsUpdate = true;
-      tree.canopyMat = canopyMat;
-      this.disposables.push(canopyMat);
+      const template = jungle.getObjectByName(variants[Math.floor(rng() * 3)]);
+      if (!template) continue;
+      const clone = template.clone(true);
+      const fadeMats: THREE.MeshStandardMaterial[] = [];
+      clone.traverse((o) => {
+        if (o instanceof THREE.Mesh) {
+          const mat = (Array.isArray(o.material) ? o.material[0] : o.material).clone() as THREE.MeshStandardMaterial;
+          o.material = mat;
+          o.castShadow = true;
+          fadeMats.push(mat);
+          this.disposables.push(mat);
+        }
+      });
+      clone.userData.legacyCanopy = true;
+      clone.scale.setScalar(0.9 + rng() * 0.25);
+      holder.group.add(clone);
+      tree.fadeMaterials = fadeMats;
       this.windObjects.push({ mesh: holder.group, phase: rng() * 6, amp: 0.014 });
+    }
+
+    // Dense rainforest floor undergrowth
+    const underPlaces: Array<{ x: number; z: number; scale: number; yaw: number }> = [];
+    for (let i = 0; i < 260; i += 1) {
+      const angle = rng() * Math.PI * 2;
+      const radius = 8.5 + rng() * (CONFIG.arenaRadius + 15);
+      const x = Math.cos(angle) * radius;
+      const z = Math.sin(angle) * radius;
+      if (Math.hypot(x, z) < 7.5 || this.isInRiver(x, z, 2.8)) continue;
+      underPlaces.push({ x, z, scale: 0.55 + rng() * 0.55, yaw: rng() * Math.PI * 2 });
+    }
+    const uBuckets = undergrowth.map(() => [] as typeof underPlaces);
+    underPlaces.forEach((p, i) => uBuckets[i % undergrowth.length].push(p));
+    undergrowth.forEach((name, v) => {
+      const template = jungle.getObjectByName(name);
+      if (!template || !uBuckets[v].length) return;
+      template.updateMatrixWorld(true);
+      const inv = template.matrixWorld.clone().invert();
+      template.traverse((o) => {
+        if (!(o instanceof THREE.Mesh)) return;
+        const local = inv.clone().multiply(o.matrixWorld);
+        const inst = new THREE.InstancedMesh(o.geometry, o.material, uBuckets[v].length);
+        inst.receiveShadow = true;
+        uBuckets[v].forEach((p, j) => {
+          dummy.position.set(p.x, -0.04, p.z);
+          dummy.rotation.set(0, p.yaw, 0);
+          dummy.scale.setScalar(p.scale);
+          dummy.updateMatrix();
+          inst.setMatrixAt(j, dummy.matrix.clone().multiply(local));
+        });
+        inst.instanceMatrix.needsUpdate = true;
+        this.group.add(inst);
+      });
+    });
+
+    for (const tree of this.innerTrees) this.choppableTrees.push({ x: tree.x, z: tree.z, cooldown: 0 });
+    for (let i = 0; i < 16; i += 1) {
+      const a = (i / 16) * Math.PI * 2 + 0.13;
+      const r = CONFIG.arenaRadius + 1.4;
+      this.choppableTrees.push({ x: Math.cos(a) * r, z: Math.sin(a) * r, cooldown: 0 });
+    }
+    this.createRiver(assets);
+  }
+
+  /** Winding Amazon river along the eastern side of the clearing. */
+  riverCenterX(z: number): number {
+    return 17.2 + Math.sin(z * 0.11) * 3.0;
+  }
+
+  get riverWidth(): number {
+    return 4.6;
+  }
+
+  isInRiver(x: number, z: number, extra = 0): boolean {
+    return Math.abs(x - this.riverCenterX(z)) < this.riverWidth * 0.5 + extra && z > -46 && z < 46;
+  }
+
+  private createRiver(assets: EnvironmentAssets): void {
+    const segments = 72;
+    const zMin = -46;
+    const zMax = 46;
+    const half = this.riverWidth * 0.5;
+    const positions: number[] = [];
+    const uvs: number[] = [];
+    const indices: number[] = [];
+    for (let i = 0; i <= segments; i += 1) {
+      const t = i / segments;
+      const z = zMin + t * (zMax - zMin);
+      const cx = this.riverCenterX(z);
+      positions.push(cx - half, 0.055, z, cx + half, 0.055, z);
+      uvs.push(0, t * 14, 1, t * 14);
+      if (i < segments) {
+        const a = i * 2;
+        indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geo.setIndex(indices);
+    geo.computeVertexNormals();
+    const mat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: { value: 0 },
+        uDeep: { value: new THREE.Color('#143b33') },
+        uShallow: { value: new THREE.Color('#2c6b59') },
+        uFoam: { value: new THREE.Color('#9fc4b5') },
+        uFogColor: { value: this.fog.color.clone() },
+        uFogNear: { value: this.fog.near },
+        uFogFar: { value: this.fog.far },
+      },
+      vertexShader: `
+        varying vec2 vUv;
+        varying float vFogDepth;
+        void main() {
+          vUv = uv;
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          vFogDepth = -mv.z;
+          gl_Position = projectionMatrix * mv;
+        }
+      `,
+      fragmentShader: `
+        uniform float uTime;
+        uniform vec3 uDeep, uShallow, uFoam, uFogColor;
+        uniform float uFogNear, uFogFar;
+        varying vec2 vUv;
+        varying float vFogDepth;
+        void main() {
+          float w1 = sin(vUv.y * 9.0 - uTime * 2.2 + sin(vUv.x * 6.0 + uTime) * 1.2);
+          float w2 = sin(vUv.y * 21.0 - uTime * 3.4 + vUv.x * 11.0);
+          float ripple = 0.5 + 0.25 * w1 + 0.15 * w2;
+          float edge = min(vUv.x, 1.0 - vUv.x);
+          vec3 col = mix(uDeep, uShallow, ripple * (1.0 - edge * 0.5));
+          float foam = smoothstep(0.16, 0.02, edge) * (0.45 + 0.35 * sin(vUv.y * 34.0 - uTime * 2.8));
+          col = mix(col, uFoam, clamp(foam, 0.0, 0.6));
+          float fog = smoothstep(uFogNear, uFogFar, vFogDepth);
+          gl_FragColor = vec4(mix(col, uFogColor, fog), 0.92);
+        }
+      `,
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const water = new THREE.Mesh(geo, mat);
+    water.receiveShadow = true;
+    this.group.add(water);
+    this.waterMaterial = mat;
+    this.disposables.push(geo, mat);
+
+    // Mossy riverbank stones + lily pads (no boxy bank segments)
+    const lilyMat = new THREE.MeshStandardMaterial({ color: '#3b6b3f', roughness: 0.8, side: THREE.DoubleSide });
+    const lilyGeo = new THREE.CircleGeometry(0.28, 10);
+    this.disposables.push(lilyMat, lilyGeo);
+    const stones = assets.getMeshes('rocks');
+    const rng = createLocalRng(6061);
+    for (let i = 0; i < 48; i += 1) {
+      const z = zMin + rng() * (zMax - zMin);
+      const side = i % 2 ? 1 : -1;
+      const x = this.riverCenterX(z) + side * (half + 0.25 + rng() * 0.6);
+      const part = stones.length ? stones[i % stones.length] : null;
+      if (part) {
+        const rock = new THREE.Mesh(part.geometry, part.material);
+        rock.position.set(x, -0.04, z);
+        rock.rotation.y = rng() * Math.PI * 2;
+        rock.scale.setScalar(0.16 + rng() * 0.16);
+        rock.castShadow = true;
+        rock.receiveShadow = true;
+        this.group.add(rock);
+      }
+      if (i % 3 === 0) {
+        const pad = new THREE.Mesh(lilyGeo, lilyMat);
+        pad.rotation.x = -Math.PI / 2;
+        pad.position.set(this.riverCenterX(z) + (rng() - 0.5) * (this.riverWidth - 1), 0.07, z + (rng() - 0.5));
+        this.group.add(pad);
+      }
     }
   }
 
@@ -513,6 +666,7 @@ export class World {
 
   /** Gentle wind motion on foliage and ground cover; disabled by reduced-motion callers. */
   updateWind(elapsed: number, delta = 0.016): void {
+    if (this.waterMaterial) this.waterMaterial.uniforms.uTime.value = elapsed;
     for (const tree of this.choppableTrees) tree.cooldown = Math.max(0, tree.cooldown - delta);
     for (let i = this.windObjects.length - 1; i >= 0; i -= 1) {
       const entry = this.windObjects[i];
@@ -588,6 +742,12 @@ export class World {
 
   get cabinRepairStage(): number {
     return this.cabinStage;
+  }
+
+  getRiverPoints(): Array<{ x: number; z: number }> {
+    const out: Array<{ x: number; z: number }> = [];
+    for (let z = -46; z <= 46; z += 2) out.push({ x: this.riverCenterX(z), z });
+    return out;
   }
 
   /** Point data for the top-down forest map. */
@@ -712,7 +872,7 @@ export class World {
       const goal = occludes ? 0.14 : 1;
       tree.opacity += (goal - tree.opacity) * (1 - Math.exp(-11 * delta));
       const opacity = tree.opacity;
-      for (const material of [tree.trunkMat, tree.canopyMat]) {
+      for (const material of tree.fadeMaterials ?? [tree.trunkMat, tree.canopyMat]) {
         material.opacity = opacity;
         material.transparent = opacity < 0.99;
         material.depthWrite = opacity > 0.9;
@@ -1064,7 +1224,8 @@ export class World {
       const r = CONFIG.arenaRadius + 0.5 + (rng() - 0.5) * 0.25;
       dummy.position.set(Math.cos(angle) * r, 0.66, Math.sin(angle) * r);
       dummy.rotation.set(0, -angle + (rng() - 0.5) * 0.18, (rng() - 0.5) * 0.08);
-      dummy.scale.set(1, 0.8 + rng() * 0.45, 1);
+      const inRiver = this.isInRiver(dummy.position.x, dummy.position.z, 1.6);
+      dummy.scale.set(inRiver ? 0 : 1, inRiver ? 0 : 0.8 + rng() * 0.45, inRiver ? 0 : 1);
       dummy.updateMatrix();
       posts.setMatrixAt(i, dummy.matrix);
     }

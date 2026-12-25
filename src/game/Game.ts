@@ -7,6 +7,7 @@ import { createRenderer, resizeRenderer } from '../core/Renderer';
 import { Infected } from '../entities/Infected';
 import { Player, type CircleObstacle } from '../entities/Player';
 import { ResourceNode, applyResourceTextures } from '../entities/Resource';
+import { Wildlife } from '../entities/Wildlife';
 import { RenderPipeline } from '../systems/RenderPipeline';
 import { AudioSystem } from '../systems/AudioSystem';
 import { Campfire } from '../systems/Campfire';
@@ -52,6 +53,7 @@ export class Game {
   private readonly audio = new AudioSystem();
   private readonly hud: Hud;
   private readonly forestMap = new ForestMap();
+  private wildlife: Wildlife | null = null;
   private readonly screens: Screens;
   private readonly pipeline: RenderPipeline;
   private readonly cameraRig = new CameraRig(this.camera);
@@ -134,6 +136,7 @@ export class Game {
     );
 
     this.world = new World(this.scene, this.rng);
+    this.wildlife = new Wildlife(this.envAssets, this.world);
     this.obstacles.push(...this.world.obstacles, { x: 0, z: 0, radius: CONFIG.fire.solidRadius });
     this.vfx = new VfxSystem(this.scene);
     this.scene.add(this.campfire.group, this.player.group);
@@ -155,6 +158,8 @@ export class Game {
         this.campfire.applyEnvironment(this.envAssets);
         applyResourceTextures(this.envAssets);
         this.world.addFruitTrees();
+        this.wildlife?.spawn();
+        if (this.wildlife) this.scene.add(this.wildlife.group);
       }
     });
     this.createResources();
@@ -359,6 +364,8 @@ export class Game {
     for (const enemy of this.infected) if (enemy.alive) occluderTargets.push(enemy.group.position);
     this.world.updateOcclusion(this.camera, occluderTargets, delta);
     this.world.updateWind(this.visualTime, delta);
+    this.player.terrainFactor = this.world.isInRiver(this.player.group.position.x, this.player.group.position.z) ? 0.62 : 1;
+    this.wildlife?.update(delta, this.visualTime);
     this.screens.updateOffscreenArrows(
       this.camera,
       this.infected.filter((e) => e.alive).map((e) => e.group.position),
@@ -1001,6 +1008,17 @@ export class Game {
         },
       };
     }
+    if (Math.abs(p.x - this.world.riverCenterX(p.z)) < this.world.riverWidth * 0.5 + 2.2 && Math.abs(p.z) < 44) {
+      return {
+        label: 'Press E: Drink fresh river water',
+        run: () => {
+          this.player.stamina = Math.min(this.player.maxStamina, this.player.stamina + 12);
+          this.player.hunger = Math.min(CONFIG.player.hungerMax, this.player.hunger + 3);
+          this.vfx.burst(p.x, 0.4, p.z, '#9fc4b5', 10, 2);
+          this.hud.showToast('Drank fresh river water (+stamina)', '#9fc4b5');
+        },
+      };
+    }
     return null;
   }
 
@@ -1024,6 +1042,9 @@ export class Game {
       fireFuel: this.campfire.fuel,
       cabinStage: this.world.cabinRepairStage,
       trees: points.trees,
+      river: this.world.getRiverPoints(),
+      riverWidth: this.world.riverWidth,
+      animals: this.wildlife ? this.wildlife.group.children.map((c) => ({ x: c.position.x, z: c.position.z, kind: c.name })) : [],
       rocks: points.rocks,
       resources: this.resources
         .filter((r) => r.active)

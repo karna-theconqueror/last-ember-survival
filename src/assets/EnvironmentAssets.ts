@@ -2,14 +2,16 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
-export type EnvModel = 'fern' | 'grass' | 'log' | 'rocks' | 'stump';
+export type EnvModel = 'fern' | 'grass' | 'jungle' | 'log' | 'rocks' | 'stump' | 'wildlife';
 
 const MODEL_FILES: Record<EnvModel, string> = {
   fern: 'fern.glb',
   grass: 'grass.glb',
+  jungle: '../amazon/jungle.glb',
   log: 'log.glb',
   rocks: 'rocks.glb',
   stump: 'stump.glb',
+  wildlife: '../amazon/wildlife.glb',
 };
 
 const TEXTURE_FILES = [
@@ -19,7 +21,7 @@ const TEXTURE_FILES = [
   'mossy_rock_diffuse', 'mossy_rock_nor_gl',
   'oak_wood_planks_diffuse', 'oak_wood_planks_nor_gl',
   'leafy_grass_diffuse', 'leafy_grass_mask',
-  'pine_branch',
+  'pine_branch', 'jungle_leaves', 'palm_frond',
 ] as const;
 
 export type EnvTexture = (typeof TEXTURE_FILES)[number];
@@ -29,6 +31,7 @@ export class EnvironmentAssets {
   private readonly gltfLoader = new GLTFLoader();
   private readonly textureLoader = new THREE.TextureLoader();
   private readonly models = new Map<EnvModel, THREE.Group>();
+  private readonly animations = new Map<string, THREE.AnimationClip>();
   private readonly textures = new Map<string, THREE.Texture>();
   ready = false;
   error: string | null = null;
@@ -44,6 +47,9 @@ export class EnvironmentAssets {
       const [models, textures] = await Promise.all([
         Promise.all((Object.keys(MODEL_FILES) as EnvModel[]).map(async (key) => {
           const gltf = await this.gltfLoader.loadAsync(`${base}assets/env/${MODEL_FILES[key]}${cache}`);
+          if (key === 'wildlife') {
+            for (const clip of gltf.animations) this.animations.set(clip.name, clip);
+          }
           return [key, gltf.scene] as const;
         })),
         Promise.all(TEXTURE_FILES.map(async (name) => {
@@ -58,7 +64,8 @@ export class EnvironmentAssets {
       ]);
       for (const [key, scene] of models) this.models.set(key, scene);
       for (const [name, tex] of textures) this.textures.set(name, tex);
-      this.ready = this.models.size === 5 && this.textures.size === TEXTURE_FILES.length;
+      this.ready = this.models.size === 7 && this.textures.size === TEXTURE_FILES.length
+        && this.animations.size >= 6;
       if (!this.ready) this.error = 'Environment models or PBR textures missing.';
     } catch (err) {
       this.error = err instanceof Error ? err.message : String(err);
@@ -81,5 +88,11 @@ export class EnvironmentAssets {
 
   getTexture(name: EnvTexture): THREE.Texture | null {
     return this.textures.get(name) ?? null;
+  }
+
+  getWildlifeAnimation(prefix: string): THREE.AnimationClip[] {
+    return [...this.animations.entries()]
+      .filter(([name]) => name.startsWith(prefix))
+      .map(([, clip]) => clip);
   }
 }

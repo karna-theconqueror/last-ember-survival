@@ -94,6 +94,16 @@ shaders, rain streaks, backpack/heart badge accessories.
 - **Step 6 — DONE**: controls/hint updates, icon portrait HUD, 854×480 layout
   verified overlap-free.
 
+### Amazon rainforest expansion (Blender 5.3)
+- Authored `public/assets/amazon/jungle.glb` (3 buttress-root broadleaf trees, 2 palms,
+  2 undergrowth clusters with hanging vines) and `public/assets/amazon/wildlife.glb`
+  (4 animated animals: macaw, capybara, caiman, blue morpho butterfly) in Blender
+  5.3 headlessly via `scripts/build-amazon.py`; leaf/frond alpha cards generated in-project.
+- World now renders a dense Amazon rainforest around the clearing with a winding
+  animated river (shader water, foam, mud banks, lily pads), wading slowdown,
+  river drinking (`E`), and ambient animated wildlife; ForestMap shows river,
+  wildlife and trees.
+
 ### Still procedural / candidate future replacements
 - Cabin/watchtower/palisade geometry is still box/cone based (now PBR-textured,
   with 4 progressive repair stages); could be swapped for a CC0 cabin model.

@@ -5,6 +5,9 @@ export type ForestMapState = {
   fireFuel: number;
   cabinStage: number;
   trees: Array<{ x: number; z: number; fruit: boolean }>;
+  river: Array<{ x: number; z: number }>;
+  riverWidth: number;
+  animals: Array<{ x: number; z: number; kind: string }>;
   rocks: Array<{ x: number; z: number }>;
   resources: Array<{ x: number; z: number; kind: 'wood' | 'berries' }>;
   infected: Array<{ x: number; z: number; kind: string }>;
@@ -129,6 +132,23 @@ export class ForestMap {
       ctx.fillRect(0, 0, this.size, this.size);
     }
 
+    // Winding Amazon river
+    if (state.river.length > 1) {
+      ctx.beginPath();
+      state.river.forEach((p, i) => {
+        if (i === 0) ctx.moveTo(px(p.x), py(p.z));
+        else ctx.lineTo(px(p.x), py(p.z));
+      });
+      ctx.strokeStyle = '#2f7d7a';
+      ctx.lineWidth = state.riverWidth * scale;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(159, 196, 181, 0.5)';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+    }
+
     // Rocks
     ctx.fillStyle = '#7c837d';
     for (const rock of state.rocks) {
@@ -182,6 +202,14 @@ export class ForestMap {
     ctx.fillStyle = '#f3efe2';
     ctx.font = 'bold 9px "Segoe UI", sans-serif';
     ctx.fillText('CAMPFIRE', cx, cy + 17);
+
+    // Wildlife (small warm-gold dots)
+    ctx.fillStyle = '#d7c46b';
+    for (const animal of state.animals) {
+      ctx.beginPath();
+      ctx.arc(px(animal.x), py(animal.z), 1.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     // Infected
     for (const enemy of state.infected) {

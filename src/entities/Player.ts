@@ -22,6 +22,7 @@ export class Player {
   maxHealth = CONFIG.player.healthMax;
   maxStamina = CONFIG.player.staminaMax;
   speedMultiplier = 1;
+  terrainFactor = 1;
   damageMultiplier = 1;
   dodgeCooldownMultiplier = 1;
   extraWood = 0;
@@ -540,7 +541,7 @@ export class Player {
     } else {
       this.targetVelocity
         .set(this.move.x, 0, this.move.y)
-        .multiplyScalar(CONFIG.player.speed * this.speedMultiplier * sprintFactor);
+        .multiplyScalar(CONFIG.player.speed * this.speedMultiplier * sprintFactor * this.terrainFactor);
     }
 
     const smoothing = 1 - Math.exp(-CONFIG.player.acceleration * delta);
