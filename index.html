@@ -1,0 +1,367 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#111815" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23131815'/%3E%3Cpath d='M32 10c8 12 14 18 14 27a14 14 0 0 1-28 0c0-9 6-15 14-27z' fill='%23ff7a3d'/%3E%3Cpath d='M32 25c4 7 7 11 7 16a7 7 0 0 1-14 0c0-5 3-9 7-16z' fill='%23ffd06b'/%3E%3C/svg%3E"
+    />
+    <title>Last Ember — 3D Survival</title>
+    <script type="module" crossorigin src="/last-ember-survival/assets/index-QWz_I7RF.js"></script>
+    <link rel="modulepreload" crossorigin href="/last-ember-survival/assets/three-Cuaq0xsd.js">
+    <link rel="stylesheet" crossorigin href="/last-ember-survival/assets/index-Tyo4qjU4.css">
+  </head>
+  <body>
+    <main id="app">
+      <canvas id="game-canvas" aria-label="Playable 3D survival game canvas"></canvas>
+      <div id="damage-vignette" aria-hidden="true"></div>
+      <div id="night-vignette" aria-hidden="true"></div>
+
+      <section id="hud" class="hidden">
+        <div id="phase-panel" class="panel">
+          <div class="panel-top">
+            <span id="day-value" class="day-label">DAY 1</span>
+            <span id="phase-badge" class="badge day">SCAVENGE</span>
+          </div>
+          <div class="phase-track"><div id="phase-fill"></div></div>
+          <div class="phase-foot">
+            <span id="phase-timer">00:32</span>
+            <span id="wave-info">Wood &amp; berries</span>
+          </div>
+          <div class="xp-row">
+            <span id="level-value">LV 1</span>
+            <div class="xp-track"><div id="xp-fill"></div></div>
+            <span id="xp-value">0/50</span>
+          </div>
+        </div>
+
+        <div id="boss-bar" class="boss-bar hidden">
+          <span id="boss-name">THE BEHEMOTH</span>
+          <div class="boss-track"><div id="boss-hp-fill"></div></div>
+        </div>
+
+        <div class="hud-right">
+          <div id="score-panel" class="panel compact">
+            <div class="stat"><span>SCORE</span><strong id="score-value">0</strong></div>
+            <div class="stat"><span>KILLS</span><strong id="kills-value">0</strong></div>
+            <div class="stat"><span>BEST</span><strong id="best-value">0</strong></div>
+          </div>
+          <div class="hud-buttons">
+            <input id="volume-slider" type="range" min="0" max="100" value="70" aria-label="Volume" title="Volume" />
+            <button id="inventory-button" type="button" title="Inventory & crafting (I)" aria-label="Inventory">I</button>
+            <button id="map-button" type="button" title="Forest map (M)" aria-label="Toggle forest map">M</button>
+            <button id="camera-button" type="button" title="Camera angle (C)" aria-label="Change camera angle">◎</button>
+            <button id="mute-button" type="button" title="Toggle sound" aria-label="Toggle sound">♪</button>
+            <button id="restart-button" class="touch-only" type="button" title="Restart" aria-label="Restart">↻</button>
+            <button id="pause-button" type="button" title="Pause" aria-label="Pause">II</button>
+          </div>
+        </div>
+      </section>
+
+      <section id="vitals" class="hidden" aria-label="Survivor vitals">
+        <div class="vitals-head">
+          <div class="avatar" aria-hidden="true"><span id="avatar-mark">S</span></div>
+          <div class="vitals-title">
+            <strong id="character-name">SCOUT</strong>
+            <span id="objective-list">Collect wood &amp; berries</span>
+          </div>
+        </div>
+        <div class="bar-row">
+          <span class="bar-label">HEALTH</span>
+          <div class="bar-track"><div id="health-fill" class="bar-fill health"></div></div>
+          <span id="health-num" class="bar-num">100</span>
+        </div>
+        <div class="bar-row">
+          <span class="bar-label">HUNGER</span>
+          <div class="bar-track"><div id="hunger-fill" class="bar-fill hunger"></div></div>
+          <span id="hunger-num" class="bar-num">100</span>
+        </div>
+        <div class="bar-row">
+          <span class="bar-label">STAMINA</span>
+          <div class="bar-track"><div id="stamina-fill" class="bar-fill stamina"></div></div>
+          <span id="stamina-num" class="bar-num">100</span>
+        </div>
+        <div class="bar-row">
+          <span class="bar-label">FIRE</span>
+          <div class="bar-track"><div id="fire-fill" class="bar-fill fire"></div></div>
+          <span id="fire-num" class="bar-num">78</span>
+        </div>
+        <div class="inventory">
+          <div class="chip"><span class="chip-icon wood"></span> WOOD <strong id="wood-value">0/8</strong></div>
+          <div class="chip"><span class="chip-icon berry"></span> BERRIES <strong id="berries-value">0</strong></div>
+        </div>
+        <div id="ability-row" class="ability-row">
+          <span id="ability-label">DODGE</span>
+          <strong id="ability-value">READY</strong>
+          <span id="arrow-row" class="hidden">ARROWS <strong id="arrows-value">0</strong></span>
+        </div>
+      </section>
+
+      <div id="offscreen-arrows" aria-hidden="true"></div>
+      <div id="status-line" role="status">Gather wood and berries before nightfall</div>
+      <div id="interact-hint" class="hidden">Press E</div>
+      <div id="inventory-screen" class="hidden" role="dialog" aria-label="Inventory and crafting">
+        <div class="map-head"><strong>INVENTORY &amp; CRAFTING</strong><span>I / ESC to close</span></div>
+        <div id="inventory-materials" class="inv-materials"></div>
+        <div id="inventory-weapons" class="inv-weapons"></div>
+        <div id="craft-list" class="craft-list"></div>
+      </div>
+      <div id="map-overlay" class="hidden" role="dialog" aria-label="Forest map">
+        <div class="map-head"><strong>FOREST MAP</strong><span>M / ESC to close</span></div>
+        <canvas id="forest-map" width="360" height="360"></canvas>
+        <div class="map-legend">
+          <span><i class="dot player"></i>You</span><span><i class="dot fire"></i>Campfire</span>
+          <span><i class="dot cabin"></i>Cabin</span><span><i class="dot tower"></i>Watchtower</span>
+          <span><i class="dot wood"></i>Wood</span><span><i class="dot berry"></i>Berries</span>
+          <span><i class="dot tree"></i>Trees</span><span><i class="dot river"></i>River</span>
+          <span><i class="dot animal"></i>Wildlife</span><span><i class="dot enemy"></i>Infected</span>
+        </div>
+      </div>
+      <div id="tutorial-card" class="tutorial-card hidden">
+        <strong id="tutorial-title">TUTORIAL</strong>
+        <span id="tutorial-count">1 / 6</span>
+        <span id="tutorial-step">Move with WASD</span>
+        <button id="tutorial-skip" type="button">SKIP</button>
+      </div>
+
+      <div id="touch-controls" class="hidden" aria-hidden="true">
+        <div id="touch-stick"><div id="touch-knob"></div></div>
+        <div class="touch-actions">
+          <button id="eat-button" class="small" type="button">EAT</button>
+          <button id="dash-button" class="small" type="button">DASH</button>
+          <button id="sprint-button" class="small" type="button">RUN</button>
+          <button id="attack-button" type="button">HIT</button>
+        </div>
+      </div>
+
+      <div id="screens">
+        <section id="screen-loading" class="screen active">
+          <div class="loading-card">
+            <div class="ember-mark" aria-hidden="true"><span></span></div>
+            <h1>LAST EMBER</h1>
+            <div class="loading-track"><div id="loading-fill"></div></div>
+            <p id="loading-tip" class="subtitle">Keep the campfire fed through the night.</p>
+          </div>
+        </section>
+
+        <section id="screen-intro" class="screen">
+          <div id="intro-caption" class="intro-caption"></div>
+          <button id="intro-skip" class="secondary-button" type="button">SKIP INTRO</button>
+        </section>
+
+        <section id="screen-menu" class="screen">
+          <div class="overlay-card">
+            <p class="eyebrow">A SMALL 3D SURVIVAL GAME</p>
+            <h1>LAST EMBER</h1>
+            <p class="subtitle">Scavenge the woods by day. Hold the campfire against the infected by night.</p>
+            <p class="menu-best">BEST SCORE <strong id="menu-best">0</strong></p>
+            <div class="menu-buttons">
+              <button id="menu-play" class="primary-button" type="button">PLAY</button>
+              <button id="menu-characters" class="secondary-button" type="button">CHARACTERS</button>
+              <button id="menu-howto" class="secondary-button" type="button">HOW TO PLAY</button>
+              <button id="menu-settings" class="secondary-button" type="button">SETTINGS</button>
+              <button id="menu-credits" class="secondary-button" type="button">CREDITS</button>
+              <button id="quit-button" class="secondary-button hidden" type="button">QUIT</button>
+            </div>
+          </div>
+        </section>
+
+        <section id="screen-characters" class="screen">
+          <div class="wide-card">
+            <p class="eyebrow">CHOOSE YOUR SURVIVOR</p>
+            <h2>CHARACTERS</h2>
+            <div id="character-list" class="character-list"></div>
+            <div id="character-detail" class="character-detail"></div>
+            <div class="screen-actions">
+              <button id="characters-back" class="secondary-button" type="button">BACK</button>
+              <button id="characters-play" class="primary-button" type="button">PLAY</button>
+            </div>
+          </div>
+        </section>
+
+        <section id="screen-howto" class="screen">
+          <div class="wide-card">
+            <p class="eyebrow">FIELD GUIDE</p>
+            <h2>HOW TO PLAY</h2>
+            <div id="howto-pages" class="howto-pages">
+              <div class="howto-page active">
+                <div class="howto-art art-scavenge" aria-hidden="true"></div>
+                <div class="howto-copy"><strong>1 · SCAVENGE</strong><p>Walk over logs and berry bushes. Wood fills your sack (limit 8); berries restore hunger and health. Collect resources to earn XP.</p></div>
+              </div>
+              <div class="howto-page">
+                <div class="howto-art art-fire" aria-hidden="true"></div>
+                <div class="howto-copy"><strong>2 · KEEP THE FIRE ALIVE</strong><p>Stand near the campfire to add wood. The fire is solid, burns nearby infected and keeps the night's cold away. Let it go out and the darkness hurts you.</p></div>
+              </div>
+              <div class="howto-page">
+                <div class="howto-art art-fight" aria-hidden="true"></div>
+                <div class="howto-copy"><strong>3 · FIGHT, DODGE &amp; LEVEL UP</strong><p>Watch for attack wind-ups, swing with Click/J, dodge with Space, and pick a perk each time you level up. Night 3 brings the Behemoth boss.</p></div>
+              </div>
+              <div class="howto-stepper">
+                <span id="howto-count">1 / 3</span>
+                <button id="howto-prev" class="secondary-button" type="button">PREV</button>
+                <button id="howto-next" class="primary-button" type="button">NEXT</button>
+              </div>
+            </div>
+            <div id="howto-controls" class="controls keyboard">
+              <div><kbd>W A S D</kbd> Move</div><div><kbd>Mouse</kbd> Aim</div>
+              <div><kbd>Click</kbd> / <kbd>J</kbd> Attack</div><div><kbd>Shift</kbd> Sprint</div>
+              <div><kbd>Space</kbd> Dodge</div><div><kbd>Q</kbd> Eat berries</div>
+              <div><kbd>E</kbd> Chop / pick / build</div><div><kbd>M</kbd> Forest map · <kbd>V</kbd> First person</div>
+              <div><kbd>Hold Click</kbd> Bow draw (Hunter)</div><div><kbd>P</kbd> Pause · <kbd>R</kbd> Restart</div>
+            </div>
+            <div id="howto-touch-controls" class="controls touch">
+              <div><strong>Stick</strong> Move</div><div><strong>HIT</strong> Attack / hold to draw bow</div>
+              <div><strong>RUN</strong> Sprint</div><div><strong>DASH</strong> Dodge</div>
+              <div><strong>EAT</strong> Berries</div><div><strong>Fire</strong> Walk close to feed</div>
+            </div>
+            <div class="screen-actions">
+              <button id="howto-back" class="secondary-button" type="button">BACK</button>
+              <button id="howto-tutorial" class="primary-button" type="button">PLAY TUTORIAL</button>
+            </div>
+          </div>
+        </section>
+
+        <section id="screen-credits" class="screen">
+          <div class="overlay-card">
+            <p class="eyebrow">CREDITS</p>
+            <h2>LAST EMBER</h2>
+            <p class="subtitle">Low-poly 3D survival built with TypeScript, Three.js and Vite. Procedural textures and Web Audio sound.</p>
+            <button id="credits-back" class="secondary-button" type="button">BACK</button>
+          </div>
+        </section>
+
+        <section id="screen-levelup" class="screen">
+          <div class="wide-card">
+            <p class="eyebrow">LEVEL UP</p>
+            <h2>LEVEL <span id="levelup-level">2</span></h2>
+            <p class="subtitle">Choose one perk. Levels and perks reset each run.</p>
+            <div id="perk-cards" class="perk-cards"></div>
+          </div>
+        </section>
+
+        <section id="screen-night-summary" class="screen">
+          <div class="overlay-card">
+            <p class="eyebrow" id="summary-eyebrow">NIGHT SURVIVED</p>
+            <h2 id="summary-title">DAWN BREAKS</h2>
+            <div id="summary-stats" class="summary-stats"></div>
+            <button id="summary-continue" class="primary-button" type="button">CONTINUE</button>
+          </div>
+        </section>
+
+        <section id="screen-pause" class="screen">
+          <div class="overlay-card">
+            <p class="eyebrow">GAME PAUSED</p>
+            <h2>PAUSED</h2>
+            <div class="menu-buttons">
+              <button id="pause-resume" class="primary-button" type="button">RESUME</button>
+              <button id="pause-settings" class="secondary-button" type="button">SETTINGS</button>
+              <button id="pause-restart" class="secondary-button" type="button">RESTART</button>
+              <button id="pause-menu" class="secondary-button" type="button">MAIN MENU</button>
+            </div>
+          </div>
+        </section>
+
+        <section id="screen-settings" class="screen">
+          <div class="overlay-card">
+            <p class="eyebrow">PREFERENCES</p>
+            <h2>SETTINGS</h2>
+            <div class="settings-tabs" role="tablist">
+              <button type="button" data-tab="gameplay" class="active">GAMEPLAY</button>
+              <button type="button" data-tab="audio">AUDIO</button>
+              <button type="button" data-tab="graphics">GRAPHICS</button>
+              <button type="button" data-tab="accessibility">ACCESSIBILITY</button>
+            </div>
+            <div class="settings-list">
+              <div class="settings-pane active" data-pane="gameplay">
+                <label>Camera angle
+                  <select id="setting-camera">
+                    <option value="default">Third Person</option>
+                    <option value="close">Over Shoulder</option>
+                    <option value="high">Cinematic</option>
+                    <option value="wide">Wide</option>
+                    <option value="firstPerson">First Person</option>
+                  </select>
+                </label>
+                <label>Screen shake <input id="setting-screen-shake" type="checkbox" checked /></label>
+              </div>
+              <div class="settings-pane" data-pane="audio">
+                <label>Music <input id="setting-music" type="range" min="0" max="100" value="60" /></label>
+                <label>Effects <input id="setting-sfx" type="range" min="0" max="100" value="80" /></label>
+                <label>Master volume <input id="setting-volume" type="range" min="0" max="100" value="70" /></label>
+              </div>
+              <div class="settings-pane" data-pane="graphics">
+                <label>Graphics quality
+                  <select id="setting-quality"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="ultra">Ultra</option></select>
+                </label>
+              </div>
+              <div class="settings-pane" data-pane="accessibility">
+                <label>Reduced motion <input id="setting-reduced-motion" type="checkbox" /></label>
+                <p class="settings-note">Disables camera shake, flash animations and screen effects.</p>
+              </div>
+            </div>
+            <div class="controls keyboard">
+              <div><kbd>W A S D</kbd> Move</div><div><kbd>Click</kbd> / <kbd>J</kbd> Attack</div>
+              <div><kbd>Shift</kbd> Sprint</div><div><kbd>Space</kbd> Dodge</div>
+              <div><kbd>Q</kbd> Eat</div><div><kbd>P</kbd> Pause</div>
+              <div><kbd>C</kbd> / <kbd>◎</kbd> Camera angle</div><div><kbd>M</kbd> Map · <kbd>E</kbd> Interact · <kbd>V</kbd> First person</div>
+            </div>
+            <button id="settings-back" class="secondary-button" type="button">BACK</button>
+          </div>
+        </section>
+
+        <section id="screen-confirm" class="screen">
+          <div class="overlay-card">
+            <p class="eyebrow">CONFIRM</p>
+            <h2>ARE YOU SURE?</h2>
+            <p id="confirm-text" class="subtitle"></p>
+            <div class="screen-actions">
+              <button id="confirm-no" class="secondary-button" type="button">CANCEL</button>
+              <button id="confirm-yes" class="primary-button" type="button">CONFIRM</button>
+            </div>
+          </div>
+        </section>
+
+        <section id="screen-gameover" class="screen">
+          <div class="overlay-card">
+            <p class="eyebrow">THE EMBER DIED</p>
+            <h1 id="gameover-title">THE FIRE WENT OUT</h1>
+            <p id="gameover-subtitle" class="subtitle"></p>
+            <div id="gameover-stats" class="summary-stats"></div>
+            <div id="gameover-unlocks" class="unlocks hidden"></div>
+            <div class="screen-actions">
+              <button id="gameover-retry" class="primary-button" type="button">RETRY</button>
+              <button id="gameover-menu" class="secondary-button" type="button">MAIN MENU</button>
+            </div>
+          </div>
+        </section>
+
+        <section id="screen-victory" class="screen">
+          <div class="overlay-card">
+            <p class="eyebrow">DAWN HOLDS</p>
+            <h1>YOU SURVIVED!</h1>
+            <p class="subtitle">3 / 3 Nights · You kept the last ember alive.</p>
+            <div id="victory-stats" class="summary-stats"></div>
+            <div id="victory-unlocks" class="unlocks hidden"></div>
+            <div class="menu-buttons">
+              <button id="victory-endless" class="primary-button" type="button">ENDLESS</button>
+              <button id="victory-new-run" class="secondary-button" type="button">NEW RUN</button>
+              <button id="victory-menu" class="secondary-button" type="button">MAIN MENU</button>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <div id="webgl-error" class="screen" role="alert">
+        <div class="overlay-card">
+          <p class="eyebrow">GRAPHICS UNAVAILABLE</p>
+          <h1>WEBGL FAILED</h1>
+          <p id="webgl-error-message" class="subtitle">
+            This browser could not start WebGL. Enable hardware acceleration or try another browser.
+          </p>
+        </div>
+      </div>
+    </main>
+  </body>
+</html>
