@@ -11,7 +11,7 @@ os.makedirs(OUT, exist_ok=True)
 CX, CY = 600.0, 400.0          # densest forest region in the 7 km .blend
 BASE_H = 22.65                 # terrain height at the campfire centre
 RADIUS = 150.0
-MAX_INSTANCES = 5200
+MAX_INSTANCES = 3400
 
 # 1. Evaluate scatter instances BEFORE switching scenes.
 dg = bpy.context.evaluated_depsgraph_get()
@@ -82,6 +82,20 @@ for m in bpy.data.materials:
 
 kits = [o for o in bpy.data.objects if o.type == 'MESH' and any(
     c.name in ('TreeKit', 'PlantKit', 'BankKit') for c in o.users_collection)]
+# Game-ready LOD: cap each kit mesh at ~3000 polys so 5,200 GPU instances stay fast.
+for o in kits:
+    polys = len(o.data.polygons)
+    if polys > 3000:
+        o.data = o.data.copy()
+        if o.name not in bpy.context.scene.collection.objects:
+            bpy.context.scene.collection.objects.link(o)
+        mod = o.modifiers.new('LOD_Decimate', 'DECIMATE')
+        mod.ratio = 3000.0 / polys
+        bpy.context.view_layer.objects.active = o
+        o.select_set(True)
+        bpy.ops.object.modifier_apply(modifier=mod.name)
+        o.select_set(False)
+        print('DECIMATED', o.name, polys, '->', len(o.data.polygons))
 expo = bpy.data.scenes.new('BlendKit')
 bpy.context.window.scene = expo
 for o in kits:

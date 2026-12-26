@@ -233,6 +233,7 @@ export class World {
       u.uFogColor.value.copy(this.fog.color);
       u.uFogNear.value = this.fog.near;
       u.uFogFar.value = this.fog.far;
+      if (u.uNight) u.uNight.value = t;
     }
   }
 
@@ -405,8 +406,9 @@ export class World {
     const buckets = new Map<string, Array<[number, number, number, number, number, number]>>();
     for (const entry of layout) {
       const [name, x, y, z, rot, scale] = entry;
-      if (Math.hypot(x, y) < 7.5) continue; // keep the campfire clearing open
-      if (isAmazonRiver(x, y, 1.0)) continue; // keep our river channel clear of .blend plants
+      if (Math.hypot(x, y) < 9.0) continue; // keep the campfire clearing open
+      if (y > 3 && Math.abs(x) < 11 && Math.hypot(x, y) < 32) continue; // clear default camera view
+      if (isAmazonRiver(x, y, 3.0)) continue; // keep our river channel & banks clear of .blend plants
       if (!buckets.has(name)) buckets.set(name, []);
       buckets.get(name)!.push([x, y, z, rot, scale, 0]);
     }
@@ -419,9 +421,10 @@ export class World {
     const fringeRng = createLocalRng(77123);
     for (let i = 0; i < 380; i += 1) {
       const angle = fringeRng() * Math.PI * 2;
-      const radius = 8.5 + Math.sqrt(fringeRng()) * 58;
+      const radius = 16 + Math.sqrt(fringeRng()) * 54;
       const x = Math.cos(angle) * radius;
       const z = Math.sin(angle) * radius;
+      if (z > 4 && Math.abs(x) < 10) continue; // keep the default camera corridor clear
       if (isAmazonRiver(x, z, 1.5)) continue;
       const isTree = i % 3 === 0;
       const pool = isTree ? trees : floor;
@@ -434,9 +437,10 @@ export class World {
     const heroNames = ['K08_Kapok0', 'K00_Canopy0', 'K01_Canopy1', 'K04_Canopy3', 'K10_Palm0'];
     for (let i = 0; i < 28; i += 1) {
       const angle = (i / 28) * Math.PI * 2 + 0.25;
-      const radius = 13 + (i % 4) * 5 + fringeRng() * 4;
+      const radius = 19 + (i % 4) * 5 + fringeRng() * 4;
       const x = Math.cos(angle) * radius;
       const z = Math.sin(angle) * radius;
+      if (z > 3 && Math.abs(x) < 11) continue;
       if (isAmazonRiver(x, z, 2)) continue;
       const name = heroNames[i % heroNames.length];
       if (!buckets.has(name)) buckets.set(name, []);
@@ -498,12 +502,24 @@ export class World {
         if (!srcMat) continue;
         const { material, isLeaf, isBark } = makeKitMaterial(srcMat);
         const geometry = part.geometry.clone();
+        // Meshopt-decoded attributes are quantized Int16; convert to Float32 before transforming.
+        for (const attrName of ['position', 'normal']) {
+          const attr = geometry.attributes[attrName];
+          if (!attr) continue;
+          const floats = new Float32Array(attr.count * attr.itemSize);
+          const get = (a: THREE.BufferAttribute | THREE.InterleavedBufferAttribute, i: number, k: number) =>
+            k === 0 ? a.getX(i) : k === 1 ? a.getY(i) : k === 2 ? a.getZ(i) : a.getW(i);
+          for (let i = 0; i < attr.count; i += 1) {
+            for (let k = 0; k < attr.itemSize; k += 1) floats[i * attr.itemSize + k] = get(attr, i, k);
+          }
+          geometry.setAttribute(attrName, new THREE.BufferAttribute(floats, attr.itemSize));
+        }
         const localMatrix = rootInv.clone().multiply(part.matrixWorld);
         geometry.applyMatrix4(localMatrix);
         this.disposables.push(geometry);
         this.ensureKitUVs(geometry, isBark);
         const inst = new THREE.InstancedMesh(geometry, material, list.length);
-        inst.castShadow = list.length < 600;
+        inst.castShadow = list.length < 600 && geometry.attributes.position.count < 2500;
         inst.receiveShadow = true;
         list.forEach((e, i) => {
           const [x, y, z, rot, scale] = e;
@@ -528,7 +544,7 @@ export class World {
 
     // Wide animated river following the script's river_x(y) curve.
     const segments = 90;
-    const half = RIVER_HALF_WIDTH + 3;
+    const half = RIVER_HALF_WIDTH;
     const zMin = -AMAZON_SIZE * 0.5;
     const zMax = AMAZON_SIZE * 0.5;
     const positions: number[] = [], uvs: number[] = [], indices: number[] = [];
@@ -557,6 +573,7 @@ export class World {
         uFogColor: { value: this.fog.color.clone() },
         uFogNear: { value: this.fog.near },
         uFogFar: { value: this.fog.far },
+        uNight: { value: this.currentNightFactor },
       },
       vertexShader: `
         varying vec2 vUv; varying float vFogDepth; varying vec3 vWorld;
@@ -570,13 +587,13 @@ export class World {
         }
       `,
       fragmentShader: `
-        uniform float uTime; uniform vec3 uDeep,uShallow,uFoam,uFogColor; uniform float uFogNear,uFogFar;
+        uniform float uTime,uFogNear,uFogFar,uNight; uniform vec3 uDeep,uShallow,uFoam,uFogColor;
         varying vec2 vUv; varying float vFogDepth; varying vec3 vWorld;
         void main() {
           float w1 = sin(vUv.y*9.0 - uTime*2.2 + sin(vUv.x*6.0+uTime)*1.2);
           float w2 = sin(vUv.y*21.0 - uTime*3.4 + vUv.x*11.0);
           float w3 = sin(vWorld.x*1.7 + vWorld.z*1.1 - uTime*1.6);
-          float ripple = 0.5 + 0.22*w1 + 0.14*w2 + 0.08*w3;
+          float ripple = 0.5 + 0.28*w1 + 0.18*w2 + 0.10*w3;
           float edge = min(vUv.x, 1.0-vUv.x);
           vec3 col = mix(uDeep, uShallow, ripple*(1.0-edge*0.45));
           float foam = smoothstep(0.07,0.01,edge)*(0.18+0.10*sin(vUv.y*22.0-uTime*2.0));
@@ -585,7 +602,8 @@ export class World {
           float fresnel = pow(1.0 - clamp(viewDir.y, 0.0, 1.0), 4.0);
           vec3 sky = mix(uFogColor, vec3(0.40, 0.52, 0.56), 0.3);
           col = mix(col, sky, fresnel * 0.22);
-          gl_FragColor = vec4(mix(col,uFogColor,smoothstep(uFogNear,uFogFar,vFogDepth)), 0.94);
+          col *= (1.0 - uNight * 0.55);
+          gl_FragColor = vec4(mix(col,uFogColor*(1.0-uNight*0.4),smoothstep(uFogNear,uFogFar,vFogDepth)), 0.94);
         }
       `,
       transparent: true, depthWrite: false, side: THREE.DoubleSide,
