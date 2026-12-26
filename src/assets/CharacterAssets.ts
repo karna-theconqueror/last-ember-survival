@@ -7,7 +7,8 @@ export type RigModel = 'maleRanger' | 'malePeasant' | 'femaleRanger' | 'femalePe
 
 export type ClipName =
   | 'idle' | 'walk' | 'run' | 'attack' | 'axe' | 'bow' | 'hurt' | 'death'
-  | 'dodge' | 'eat' | 'pick' | 'build' | 'zombieIdle' | 'zombieWalk' | 'zombieAttack';
+  | 'dodge' | 'eat' | 'pick' | 'build' | 'swim' | 'swimIdle'
+  | 'zombieIdle' | 'zombieWalk' | 'zombieAttack';
 
 export type RigOptions = {
   /** Keep the hunter's dark hood; unhooded survivors get a real face and hair. */
@@ -37,6 +38,8 @@ const CLIP_MAP: Record<ClipName, string> = {
   eat: 'Consume',
   pick: 'PickUp_Table',
   build: 'TreeChopping_Loop',
+  swim: 'Swim_Fwd_Loop',
+  swimIdle: 'Swim_Idle_Loop',
   zombieIdle: 'Zombie_Idle_Loop',
   zombieWalk: 'Zombie_Walk_Fwd_Loop',
   zombieAttack: 'Zombie_Scratch',
@@ -55,6 +58,7 @@ export class CharacterAssets {
   private readonly models = new Map<RigModel, THREE.Group>();
   private readonly heads = new Map<string, THREE.Object3D>();
   private readonly jacketTextures = new Map<'brown' | 'red', THREE.Texture>();
+  private readonly textures = new Map<string, THREE.Texture>();
   private readonly clips = new Map<string, THREE.AnimationClip>();
   ready = false;
   error: string | null = null;
@@ -74,12 +78,24 @@ export class CharacterAssets {
         }),
       );
       for (const [key, scene] of entries) this.models.set(key, scene);
-      const [anim, headGltf, brown, red] = await Promise.all([
+      const surfaceNames = [
+        'brown_leather_diffuse', 'brown_leather_nor_gl',
+        'poly_wool_herringbone_nor_gl', 'forest_leaves_03_diffuse',
+      ];
+      const [anim, headGltf, brown, red, surfaces] = await Promise.all([
         this.loader.loadAsync(`${base}assets/characters/animations.glb${cache}`),
         this.loader.loadAsync(`${base}assets/characters/heads.glb${cache}`),
         this.textureLoader.loadAsync(`${base}assets/characters/textures/brown.webp${cache}`),
         this.textureLoader.loadAsync(`${base}assets/characters/textures/red.webp${cache}`),
+        Promise.all(surfaceNames.map(async (name) => {
+          const t = await this.textureLoader.loadAsync(`${base}assets/textures/${name}.webp${cache}`);
+          t.wrapS = THREE.RepeatWrapping;
+          t.wrapT = THREE.RepeatWrapping;
+          t.colorSpace = name.includes('nor_gl') ? THREE.NoColorSpace : THREE.SRGBColorSpace;
+          return [name, t] as const;
+        })),
       ]);
+      for (const [name, t] of surfaces) this.textures.set(name, t);
       this.jacketTextures.set('brown', brown);
       this.jacketTextures.set('red', red);
       headGltf.scene.traverse((object) => {
@@ -162,10 +178,29 @@ export class CharacterAssets {
         const jacket = options.jacket && isRangerBase ? this.jacketTextures.get(options.jacket) : null;
         const localTint = options.outfitTint !== undefined && isPeasantOutfit
           ? options.outfitTint : (tintHex ?? 0xffffff);
+        const isLeatherPart = /Belts|Boots|Bracer|Knee|Pouch|Feet/i.test(object.name);
+        const wool = this.textures.get('poly_wool_herringbone_nor_gl');
+        const leather = this.textures.get('brown_leather_diffuse');
+        const leatherNor = this.textures.get('brown_leather_nor_gl');
         const tinted = materials.map((mat) => {
           const copy = mat.clone() as THREE.MeshStandardMaterial;
           if ('color' in copy) copy.color.multiply(new THREE.Color(localTint));
           if (jacket && 'map' in copy) copy.map = jacket;
+          if ((isRangerBase || isPeasantOutfit) && copy instanceof THREE.MeshStandardMaterial) {
+            copy.roughness = isLeatherPart ? 0.72 : 0.88;
+            if (isLeatherPart && leather) {
+              copy.bumpMap = leather;
+              copy.bumpScale = 0.015;
+              copy.normalMap = leatherNor ?? null;
+              copy.normalScale.set(0.5, 0.5);
+            } else if (wool) {
+              copy.normalMap = wool;
+              copy.normalScale.set(0.35, 0.35);
+            }
+            copy.needsUpdate = true;
+          } else if (copy instanceof THREE.MeshStandardMaterial) {
+            copy.roughness = /Eyes/i.test(object.name) ? 0.18 : /Head/i.test(object.name) ? 0.68 : 0.78;
+          }
           return copy;
         });
         object.material = Array.isArray(object.material) ? tinted : tinted[0];
@@ -272,8 +307,17 @@ export class CharacterAssets {
   private attachBackpack(root: THREE.Group): void {
     const pack = new THREE.Group();
     pack.name = 'Scout_Backpack';
-    const leather = new THREE.MeshStandardMaterial({ color: '#6d4a30', roughness: 0.9 });
-    const canvas = new THREE.MeshStandardMaterial({ color: '#8a6c44', roughness: 0.95 });
+    const leather = new THREE.MeshStandardMaterial({
+      color: '#6d4a30', roughness: 0.72,
+      map: this.textures.get('brown_leather_diffuse') ?? null,
+      normalMap: this.textures.get('brown_leather_nor_gl') ?? null,
+      normalScale: new THREE.Vector2(0.6, 0.6),
+    });
+    const canvas = new THREE.MeshStandardMaterial({
+      color: '#8a6c44', roughness: 0.9,
+      normalMap: this.textures.get('poly_wool_herringbone_nor_gl') ?? null,
+      normalScale: new THREE.Vector2(0.4, 0.4),
+    });
     const bedroll = new THREE.MeshStandardMaterial({ color: '#9a8358', roughness: 0.95 });
 
     const body = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.36, 0.17), canvas);

@@ -16,7 +16,7 @@ export type ForestMapState = {
 
 const RANGE = 96; // world units shown from centre to map edge
 const CABIN = { x: -12.5, z: -11.5 };
-const TOWER = { x: 12.5, z: -11 };
+const TOWER = { x: 14, z: 16 };
 
 /** Top-down canvas map of the clearing, pine forest, resources, structures and infected. */
 export class ForestMap {

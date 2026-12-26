@@ -25,6 +25,9 @@ const TEXTURE_FILES = [
   'oak_wood_planks_diffuse', 'oak_wood_planks_nor_gl',
   'leafy_grass_diffuse', 'leafy_grass_mask',
   'pine_branch', 'jungle_leaves', 'palm_frond',
+  'brown_leather_diffuse', 'brown_leather_nor_gl',
+  'poly_wool_herringbone_diffuse', 'poly_wool_herringbone_nor_gl',
+  'forest_leaves_03_diffuse', 'forest_leaves_03_nor_gl',
 ] as const;
 
 export type EnvTexture = (typeof TEXTURE_FILES)[number];

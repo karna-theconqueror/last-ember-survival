@@ -24,7 +24,7 @@ because it corrupted their modular outfit parts. `animations.glb` uses
 
 | Asset | Source | Licence | Files |
 |---|---|---|---|
-| `forest_ground_04`, `brown_mud_leaves_01`, `knotted_pine_bark`, `mossy_rock`, `oak_wood_planks`, `leafy_grass` (diffuse/normal/roughness/mask, resized to 512 px WebP) | [Poly Haven](https://polyhaven.com/textures) | **CC0 1.0 Universal** | `public/assets/textures/*.webp` |
+| `forest_ground_04`, `brown_mud_leaves_01`, `knotted_pine_bark`, `mossy_rock`, `oak_wood_planks`, `leafy_grass`, `brown_leather`, `poly_wool_herringbone`, `forest_leaves_03` (diffuse/normal/roughness/mask, resized to 512 px WebP) | [Poly Haven](https://polyhaven.com/textures) | **CC0 1.0 Universal** | `public/assets/textures/*.webp` |
 | `fern_02`, `grass_medium_01`, `rock_moss_set_01`, `tree_stump_01`, `dead_tree_trunk` (1k glTF → GLB, 384 px WebP + meshopt) | [Poly Haven](https://polyhaven.com/models) | **CC0 1.0 Universal** | `public/assets/env/{fern,grass,rocks,stump,log}.glb` |
 | Pine needle branch card (`pine_branch.webp`) and campfire flame sprite, procedural sky/flame shaders, rain streaks | Generated in this project | Original / CC0 derivative | `public/assets/textures/pine_branch.webp`, `src/systems/{World,Campfire}.ts` |
 | Amazon rainforest kit (34 kapok/canopy/palm/understory/fern/grass/bank meshes), 8,031 scatter instances and terrain height grid | User-supplied Blender 5.3 scene `C:\Users\HANMANTH\Downloads\amazon_full_forest (5).blend` (procedurally generated), exported via `scripts/export-blend-forest.py` and meshopt-compressed | User-supplied original (creator: user) | `public/assets/amazon/{blend-templates.glb,blend-layout.json,blend-terrain.json}` |

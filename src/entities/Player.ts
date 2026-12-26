@@ -29,6 +29,7 @@ export class Player {
   maxStamina = CONFIG.player.staminaMax;
   speedMultiplier = 1;
   terrainFactor = 1;
+  inWater = false;
   damageMultiplier = 1;
   dodgeCooldownMultiplier = 1;
   extraWood = 0;
@@ -423,6 +424,8 @@ export class Player {
     this.berries = 0;
     this.stone = 0;
     this.fiber = 0;
+    this.inWater = false;
+    this.terrainFactor = 1;
     this.velocity.set(0, 0, 0);
     this.facing.set(0, -1);
     this.group.position.set(1.4, 0, 3.6);
@@ -613,7 +616,10 @@ export class Player {
       }
     }
 
-    this.group.position.y = amazonHeight(pos.x, pos.z);
+    const groundY = amazonHeight(pos.x, pos.z);
+    this.group.position.y = this.inWater
+      ? -0.42 + Math.sin(elapsed * 3.2) * 0.07
+      : groundY;
     this.isMoving = this.velocity.lengthSq() > 0.4;
     this.animateLocomotion(delta, elapsed, wantsSprint);
     this.animateActions(elapsed);
@@ -636,6 +642,16 @@ export class Player {
 
     let pivotTargetYaw = 0;
     let pivotTargetLean = 0;
+    if (this.inWater && this.dashTimer <= 0 && this.hurtTimer <= 0) {
+      this.playGlbClip(this.isMoving ? 'swim' : 'swimIdle', {
+        fade: 0.22,
+        speed: this.isMoving ? this.animSpeed : undefined,
+        refSpeed: CONFIG.animation.walkRefSpeed,
+      });
+      this.locomotionPivot.rotation.y += (0 - this.locomotionPivot.rotation.y) * smooth;
+      this.locomotionPivot.rotation.z += (0 - this.locomotionPivot.rotation.z) * smooth;
+      return;
+    }
     if (this.dashTimer > 0) this.playGlbClip('dodge', { fade: 0.12, timeScale: 1.6 });
     else if (this.hurtTimer > 0) this.playGlbClip('hurt', { fade: 0.1, loop: false });
     else if (this.eatTimer > 0) this.playGlbClip('eat', { fade: 0.15 });

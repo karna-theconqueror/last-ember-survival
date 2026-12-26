@@ -127,6 +127,7 @@ export class Game {
   private weatherActive = false;
   private actionTimer = 0;
   private inventoryVisible = false;
+  private lastSplashTick = -1;
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     this.renderer = createRenderer(canvas);
@@ -383,7 +384,19 @@ export class Game {
     for (const enemy of this.infected) if (enemy.alive) occluderTargets.push(enemy.group.position);
     this.world.updateOcclusion(this.camera, occluderTargets, delta);
     this.world.updateWind(this.visualTime, delta);
-    this.player.terrainFactor = this.world.isInRiver(this.player.group.position.x, this.player.group.position.z) ? 0.62 : 1;
+    const inWater = this.world.isInRiver(this.player.group.position.x, this.player.group.position.z);
+    if (inWater !== this.player.inWater) {
+      this.player.inWater = inWater;
+      if (inWater) {
+        this.vfx.burst(this.player.group.position.x, 0.1, this.player.group.position.z, '#a9d4cf', 12, 2.6);
+        this.hud.showToast('Swimming — WASD to paddle, E to drink', '#9fc4b5');
+      }
+    }
+    this.player.terrainFactor = inWater ? 0.55 : 1;
+    if (inWater && this.player.isMoving && Math.floor(this.visualTime * 3) !== this.lastSplashTick) {
+      this.lastSplashTick = Math.floor(this.visualTime * 3);
+      this.vfx.ring(this.player.group.position.x, this.player.group.position.z, '#a9d4cf', 0.35, 1.5, 0.28);
+    }
     this.wildlife?.update(delta, this.visualTime);
     this.screens.updateOffscreenArrows(
       this.camera,

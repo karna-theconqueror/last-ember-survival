@@ -338,12 +338,49 @@ export class World {
     this.replaceStructures(assets);
   }
 
-  /** Insert the user's Blender amazon_forest.py layout as compact GPU instances. */
+  /** Kit meshes from the .blend have no UV layer; generate bark-cylindrical or planar UVs. */
+  private ensureKitUVs(geo: THREE.BufferGeometry, cylindrical: boolean): void {
+    if (geo.attributes.uv) return;
+    const pos = geo.attributes.position;
+    const nor = geo.attributes.normal;
+    const uv = new Float32Array(pos.count * 2);
+    for (let i = 0; i < pos.count; i += 1) {
+      const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+      if (cylindrical) {
+        uv[i * 2] = Math.atan2(z, x) / (Math.PI * 2) + 0.5;
+        uv[i * 2 + 1] = y * 0.35;
+      } else {
+        const nx = Math.abs(nor?.getX(i) ?? 0);
+        const ny = Math.abs(nor?.getY(i) ?? 0);
+        const nz = Math.abs(nor?.getZ(i) ?? 0);
+        if (ny >= nx && ny >= nz) {
+          uv[i * 2] = x * 0.45;
+          uv[i * 2 + 1] = z * 0.45;
+        } else if (nx > nz) {
+          uv[i * 2] = z * 0.45;
+          uv[i * 2 + 1] = y * 0.45;
+        } else {
+          uv[i * 2] = x * 0.45;
+          uv[i * 2 + 1] = y * 0.45;
+        }
+      }
+    }
+    geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  }
+
+  /** Insert the user's Blender .blend layout as compact GPU instances. */
   applyUserForest(assets: EnvironmentAssets): void {
     const layout = assets.getForestLayout();
     const templates = assets.getModel('blendTemplates');
     if (!layout.length || !templates) return;
     this.biomeGroup.visible = false;
+    for (const o of [...this.legacyForest, ...this.legacyGrass, ...this.legacyRocks]) o.visible = false;
+    for (const tree of this.innerTrees) {
+      const holder = tree as typeof tree & { group?: THREE.Group };
+      for (const child of [...(holder.group?.children ?? [])]) {
+        if ((child as THREE.Mesh).isMesh) child.visible = false;
+      }
+    }
 
     // Displace the ground to match the generator's river valley and hills.
     const ground = this.group.children.find((o) => o instanceof THREE.Mesh && o.geometry instanceof THREE.PlaneGeometry && o.rotation.x < -1) as THREE.Mesh | undefined;
@@ -369,6 +406,7 @@ export class World {
     for (const entry of layout) {
       const [name, x, y, z, rot, scale] = entry;
       if (Math.hypot(x, y) < 7.5) continue; // keep the campfire clearing open
+      if (isAmazonRiver(x, y, 1.0)) continue; // keep our river channel clear of .blend plants
       if (!buckets.has(name)) buckets.set(name, []);
       buckets.get(name)!.push([x, y, z, rot, scale, 0]);
     }
@@ -392,33 +430,100 @@ export class World {
       if (!buckets.has(name)) buckets.set(name, []);
       buckets.get(name)!.push([x, z, amazonHeight(x, z), fringeRng() * Math.PI * 2, 0.75 + fringeRng() * 0.65, 0]);
     }
+    // Frame the campfire clearing with tall kapok/canopy/palm trees from the .blend kit.
+    const heroNames = ['K08_Kapok0', 'K00_Canopy0', 'K01_Canopy1', 'K04_Canopy3', 'K10_Palm0'];
+    for (let i = 0; i < 28; i += 1) {
+      const angle = (i / 28) * Math.PI * 2 + 0.25;
+      const radius = 13 + (i % 4) * 5 + fringeRng() * 4;
+      const x = Math.cos(angle) * radius;
+      const z = Math.sin(angle) * radius;
+      if (isAmazonRiver(x, z, 2)) continue;
+      const name = heroNames[i % heroNames.length];
+      if (!buckets.has(name)) buckets.set(name, []);
+      buckets.get(name)!.push([x, z, amazonHeight(x, z), fringeRng() * Math.PI * 2, 0.8 + fringeRng() * 0.45, 0]);
+    }
     const dummy = new THREE.Object3D();
+    const tex = (t: EnvTexture | null, rx: number, ry: number) => {
+      const src = t ? assets.getTexture(t) : null;
+      if (!src) return null;
+      const copy = src.clone();
+      copy.repeat.set(rx, ry);
+      copy.needsUpdate = true;
+      this.disposables.push(copy);
+      return copy;
+    };
+    const makeKitMaterial = (srcMat: THREE.Material) => {
+      const matName = srcMat.name;
+      const isBark = /Bark/i.test(matName);
+      const isLeaf = /Leaf/i.test(matName);
+      const material = new THREE.MeshStandardMaterial({
+        color: (srcMat as THREE.MeshStandardMaterial).color.clone(),
+        roughness: isBark ? 0.94 : isLeaf ? 0.78 : 0.85,
+        metalness: 0, side: THREE.DoubleSide,
+      });
+      if (isBark) {
+        material.map = tex('knotted_pine_bark_diffuse', 1.2, 0.5);
+        material.normalMap = tex('knotted_pine_bark_nor_gl', 1.2, 0.5);
+        material.color.set('#e8dcc8');
+        material.emissive.set('#1c160f'); material.emissiveIntensity = 0.25;
+      } else if (isLeaf) {
+        material.map = tex('leafy_grass_diffuse', 2.5, 2.5);
+        material.bumpMap = tex('leafy_grass_mask', 2.5, 2.5); material.bumpScale = 0.12;
+        material.color.set(/Light/i.test(matName) ? '#c9e8b2' : '#9cd18c');
+        material.emissive.set(/Light/i.test(matName) ? '#20361a' : '#152b14');
+        material.emissiveIntensity = 0.28;
+      } else if (/DeadLeaf/i.test(matName)) {
+        material.map = tex('forest_leaves_03_diffuse', 3, 3);
+        material.normalMap = tex('forest_leaves_03_nor_gl', 3, 3);
+      } else if (/Flower|MacawRed/i.test(matName)) {
+        material.bumpMap = tex('leafy_grass_mask', 3, 3); material.bumpScale = 0.05;
+      }
+      material.needsUpdate = true;
+      this.disposables.push(material);
+      return { material, isLeaf, isBark };
+    };
+
+    templates.updateMatrixWorld(true);
+    const rootInv = templates.matrixWorld.clone().invert();
     for (const [name, list] of buckets) {
       const node = templates.getObjectByName(name);
-      let template: THREE.Mesh | null = node instanceof THREE.Mesh ? node : null;
-      node?.traverse((o) => { if (!template && o instanceof THREE.Mesh) template = o; });
-      if (!template) continue;
-      const srcMat = Array.isArray(template.material) ? template.material[0] : template.material;
-      if (!srcMat) continue;
-      const material = srcMat.clone();
-      material.side = THREE.DoubleSide;
-      const inst = new THREE.InstancedMesh(template.geometry, material, list.length);
-      inst.castShadow = list.length < 600;
-      inst.receiveShadow = true;
-      list.forEach((e, i) => {
-        const [x, y, z, rot, scale] = e;
-        const h = amazonHeight(x, y);
-        const isBird = /Macaw|Morpho/.test(name);
-        const lift = name.startsWith('Lily') ? -0.12 - h : isBird ? z : 0;
-        dummy.position.set(x, h + lift, y);
-        dummy.rotation.set(0, rot, 0);
-        dummy.scale.setScalar(scale);
-        dummy.updateMatrix();
-        inst.setMatrixAt(i, dummy.matrix);
-      });
-      inst.instanceMatrix.needsUpdate = true;
-      this.userForestGroup.add(inst);
-      this.disposables.push(material);
+      if (!node) continue;
+      const parts: THREE.Mesh[] = [];
+      node.traverse((o) => { if (o instanceof THREE.Mesh) parts.push(o); });
+      if (!parts.length) continue;
+      const tint = new THREE.Color();
+      const colorRng = createLocalRng(name.length * 7919 + list.length);
+      for (const part of parts) {
+        const srcMat = Array.isArray(part.material) ? part.material[0] : part.material;
+        if (!srcMat) continue;
+        const { material, isLeaf, isBark } = makeKitMaterial(srcMat);
+        const geometry = part.geometry.clone();
+        const localMatrix = rootInv.clone().multiply(part.matrixWorld);
+        geometry.applyMatrix4(localMatrix);
+        this.disposables.push(geometry);
+        this.ensureKitUVs(geometry, isBark);
+        const inst = new THREE.InstancedMesh(geometry, material, list.length);
+        inst.castShadow = list.length < 600;
+        inst.receiveShadow = true;
+        list.forEach((e, i) => {
+          const [x, y, z, rot, scale] = e;
+          const h = amazonHeight(x, y);
+          const isBird = /Macaw|Morpho/.test(name);
+          const lift = name.startsWith('Lily') ? -0.12 - h : isBird ? z : 0;
+          dummy.position.set(x, h + lift, y);
+          dummy.rotation.set(0, rot, 0);
+          dummy.scale.setScalar(scale);
+          dummy.updateMatrix();
+          inst.setMatrixAt(i, dummy.matrix);
+          if (isLeaf) {
+            tint.setHSL(0.3 + colorRng() * 0.07, 0.15 + colorRng() * 0.2, 0.78 + colorRng() * 0.24);
+            inst.setColorAt(i, tint);
+          }
+        });
+        inst.instanceMatrix.needsUpdate = true;
+        if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+        this.userForestGroup.add(inst);
+      }
     }
 
     // Wide animated river following the script's river_x(y) curve.
@@ -446,29 +551,41 @@ export class World {
     const waterMat = new THREE.ShaderMaterial({
       uniforms: {
         uTime: { value: 0 },
-        uDeep: { value: new THREE.Color('#12342b') },
-        uShallow: { value: new THREE.Color('#2b6350') },
+        uDeep: { value: new THREE.Color('#0c261f') },
+        uShallow: { value: new THREE.Color('#1e4c3d') },
         uFoam: { value: new THREE.Color('#a9c8b8') },
         uFogColor: { value: this.fog.color.clone() },
         uFogNear: { value: this.fog.near },
         uFogFar: { value: this.fog.far },
       },
       vertexShader: `
-        varying vec2 vUv; varying float vFogDepth;
-        void main() { vUv = uv; vec4 mv = modelViewMatrix * vec4(position,1.0); vFogDepth = -mv.z; gl_Position = projectionMatrix * mv; }
+        varying vec2 vUv; varying float vFogDepth; varying vec3 vWorld;
+        void main() {
+          vUv = uv;
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorld = wp.xyz;
+          vec4 mv = viewMatrix * wp;
+          vFogDepth = -mv.z;
+          gl_Position = projectionMatrix * mv;
+        }
       `,
       fragmentShader: `
         uniform float uTime; uniform vec3 uDeep,uShallow,uFoam,uFogColor; uniform float uFogNear,uFogFar;
-        varying vec2 vUv; varying float vFogDepth;
+        varying vec2 vUv; varying float vFogDepth; varying vec3 vWorld;
         void main() {
           float w1 = sin(vUv.y*9.0 - uTime*2.2 + sin(vUv.x*6.0+uTime)*1.2);
           float w2 = sin(vUv.y*21.0 - uTime*3.4 + vUv.x*11.0);
-          float ripple = 0.5 + 0.25*w1 + 0.15*w2;
+          float w3 = sin(vWorld.x*1.7 + vWorld.z*1.1 - uTime*1.6);
+          float ripple = 0.5 + 0.22*w1 + 0.14*w2 + 0.08*w3;
           float edge = min(vUv.x, 1.0-vUv.x);
-          vec3 col = mix(uDeep, uShallow, ripple*(1.0-edge*0.5));
-          float foam = smoothstep(0.14,0.02,edge)*(0.4+0.3*sin(vUv.y*34.0-uTime*2.8));
-          col = mix(col, uFoam, clamp(foam,0.0,0.55));
-          gl_FragColor = vec4(mix(col,uFogColor,smoothstep(uFogNear,uFogFar,vFogDepth)), 0.93);
+          vec3 col = mix(uDeep, uShallow, ripple*(1.0-edge*0.45));
+          float foam = smoothstep(0.07,0.01,edge)*(0.18+0.10*sin(vUv.y*22.0-uTime*2.0));
+          col = mix(col, uFoam, clamp(foam,0.0,0.22));
+          vec3 viewDir = normalize(cameraPosition - vWorld);
+          float fresnel = pow(1.0 - clamp(viewDir.y, 0.0, 1.0), 4.0);
+          vec3 sky = mix(uFogColor, vec3(0.40, 0.52, 0.56), 0.3);
+          col = mix(col, sky, fresnel * 0.22);
+          gl_FragColor = vec4(mix(col,uFogColor,smoothstep(uFogNear,uFogFar,vFogDepth)), 0.94);
         }
       `,
       transparent: true, depthWrite: false, side: THREE.DoubleSide,
@@ -476,6 +593,8 @@ export class World {
     this.userForestGroup.add(new THREE.Mesh(geo, waterMat));
     this.waterMaterial = waterMat;
     this.disposables.push(geo, waterMat);
+    if (this.cabin) this.cabin.position.y = amazonHeight(this.cabin.position.x, this.cabin.position.z);
+    if (this.tower) this.tower.position.y = amazonHeight(this.tower.position.x, this.tower.position.z);
 
   }
 
@@ -1492,7 +1611,7 @@ export class World {
 
     // Wooden watchtower at the north-east edge.
     const tower = new THREE.Group();
-    tower.position.set(12.5, 0, -11);
+    tower.position.set(14, 0, 16);
     tower.rotation.y = -0.35;
     for (const x of [-1.3, 1.3]) {
       for (const z of [-1.3, 1.3]) {
