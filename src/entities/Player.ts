@@ -3,6 +3,7 @@ import { CharacterAssets, type ClipName, type RigModel } from '../assets/Charact
 import { CONFIG } from '../game/config';
 import type { CharacterId, PerkStacks } from '../game/progression';
 import type { InputController } from '../core/InputController';
+import { amazonHeight } from '../systems/AmazonTerrain';
 
 export type CircleObstacle = { x: number; z: number; radius: number };
 
@@ -17,6 +18,11 @@ export class Player {
   exhausted = false;
   wood = 0;
   berries = 0;
+  stone = 0;
+  fiber = 0;
+  spear = false;
+  stoneAxe = false;
+  hasBow = false;
 
   character: CharacterId = 'scout';
   maxHealth = CONFIG.player.healthMax;
@@ -61,7 +67,11 @@ export class Player {
   characterModel: RigModel | 'procedural' = 'procedural';
   private readonly batGroup = new THREE.Group();
   private readonly axeGroup = new THREE.Group();
+  private readonly spearGroup = new THREE.Group();
   private readonly bowGroup = new THREE.Group();
+  weaponKind: 'bat' | 'axe' | 'spear' | 'bow' = 'bat';
+  weaponDamage = 1;
+  weaponReach = 2.85;
   private assets: CharacterAssets | null = null;
   private glbRig: THREE.Group | null = null;
   private mixer: THREE.AnimationMixer | null = null;
@@ -224,6 +234,22 @@ export class Player {
     this.axeGroup.add(axeBlade);
     this.axeGroup.visible = false;
 
+    // Survival spear: long haft + flaked stone head, held in the right hand.
+    this.rightArm.add(this.spearGroup);
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.026, 1.65, 7), batWood);
+    shaft.position.set(0, -0.58, 0);
+    shaft.castShadow = true;
+    this.spearGroup.add(shaft);
+    const spearWrap = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.18, 8), gripTape);
+    spearWrap.position.set(0, 0.02, 0);
+    this.spearGroup.add(spearWrap);
+    const spearHead = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.28, 5), metal);
+    spearHead.position.set(0, -1.50, 0);
+    spearHead.rotation.x = Math.PI;
+    spearHead.castShadow = true;
+    this.spearGroup.add(spearHead);
+    this.spearGroup.visible = false;
+
     // Hunter bow in the left hand: vertical limbs in the YZ plane, string behind (+Z forward).
     this.leftArm.add(this.bowGroup);
     const bowWood = mat('#6c4327', 0.7);
@@ -302,23 +328,41 @@ export class Player {
     const rig = this.assets.createRig(models[this.character], tints[this.character], styles[this.character]);
     rig.scale.setScalar(1.05);
     // Quaternius rigs face +Z, which already matches the game's group-local forward.
-    const weaponKey: keyof typeof CONFIG.weaponGrips = this.character === 'lumberjack' ? 'axe'
-      : this.character === 'hunter' ? 'bow' : 'bat';
-    const weapon = weaponKey === 'axe' ? this.axeGroup : weaponKey === 'bow' ? this.bowGroup : this.batGroup;
-    if (weapon.parent) weapon.parent.remove(weapon);
-    const hand = this.assets.getHandBone(rig, 'r');
-    (hand ?? rig).add(weapon);
-    const grip = CONFIG.weaponGrips[weaponKey];
-    weapon.position.set(grip.position[0], grip.position[1], grip.position[2]);
-    weapon.rotation.set(grip.rotation[0], grip.rotation[1], grip.rotation[2]);
-    weapon.scale.setScalar(grip.scale);
     this.locomotionPivot.rotation.set(0, 0, 0);
+    this.equipWeapon(this.weaponKind, rig);
     this.locomotionPivot.add(rig);
     this.group.add(this.locomotionPivot);
     this.glbRig = rig;
     this.mixer = new THREE.AnimationMixer(rig);
     this.clipCurrent = { name: null, action: null };
     this.bodyRoot.visible = false; // Hide procedural fallback while real GLB is active.
+  }
+
+  /** Equip a weapon on the correct hand of the current GLB rig (or procedural fallback). */
+  equipWeapon(kind: 'bat' | 'axe' | 'spear' | 'bow', rig?: THREE.Group | null): void {
+    this.weaponKind = kind;
+    this.weaponDamage = kind === 'spear' ? 1.45 : kind === 'axe' && this.character === 'lumberjack' ? 1.3 : 1;
+    this.weaponReach = kind === 'spear' ? 3.5 : CONFIG.attack.range;
+    const groups = {
+      bat: this.batGroup, axe: this.axeGroup, spear: this.spearGroup, bow: this.bowGroup,
+    };
+    const targetRig = rig ?? this.glbRig;
+    for (const [key, group] of Object.entries(groups) as Array<[keyof typeof groups, THREE.Group]>) {
+      const active = key === kind;
+      group.visible = active;
+      if (group.parent) group.parent.remove(group);
+      if (active) {
+        const hand = targetRig
+          ? this.assets?.getHandBone(targetRig, key === 'bow' ? 'l' : 'r')
+          : null;
+        const host = hand ?? (key === 'bow' ? this.leftArm : this.rightArm);
+        host.add(group);
+        const grip = CONFIG.weaponGrips[key];
+        group.position.set(grip.position[0], grip.position[1], grip.position[2]);
+        group.rotation.set(grip.rotation[0], grip.rotation[1], grip.rotation[2]);
+        group.scale.setScalar(grip.scale);
+      }
+    }
   }
 
   setModelVisible(visible: boolean): void {
@@ -364,10 +408,8 @@ export class Player {
     this.jacketMat.color.set(jacket);
     this.hatMat.color.set(hat);
     this.packMat.color.set(pack);
-    this.batGroup.visible = character === 'scout' || character === 'medic';
-    this.axeGroup.visible = character === 'lumberjack';
-    this.bowGroup.visible = character === 'hunter';
     if (this.assets?.ready) this.rebuildGlbRig();
+    this.equipWeapon(character === 'hunter' ? 'bow' : character === 'medic' ? 'bat' : 'axe');
   }
 
   reset(): void {
@@ -379,6 +421,8 @@ export class Player {
     this.bowDraw = 0;
     this.wood = 0;
     this.berries = 0;
+    this.stone = 0;
+    this.fiber = 0;
     this.velocity.set(0, 0, 0);
     this.facing.set(0, -1);
     this.group.position.set(1.4, 0, 3.6);
@@ -549,7 +593,7 @@ export class Player {
     this.group.position.addScaledVector(this.velocity, delta);
 
     const pos = this.group.position;
-    const maxR = CONFIG.arenaRadius - CONFIG.player.radius;
+    const maxR = CONFIG.forestRadius - CONFIG.player.radius;
     const distFromCenter = Math.hypot(pos.x, pos.z);
     if (distFromCenter > maxR) {
       const scale = maxR / distFromCenter;
@@ -569,6 +613,7 @@ export class Player {
       }
     }
 
+    this.group.position.y = amazonHeight(pos.x, pos.z);
     this.isMoving = this.velocity.lengthSq() > 0.4;
     this.animateLocomotion(delta, elapsed, wantsSprint);
     this.animateActions(elapsed);

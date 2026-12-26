@@ -37,7 +37,15 @@ def mat_cutout(name, image_name, tint=(1.0, 1.0, 1.0, 1.0)):
     bsdf = nt.nodes.get('Principled BSDF')
     tex = nt.nodes.new('ShaderNodeTexImage')
     tex.image = load_tex(image_name)
-    nt.links.new(tex.outputs['Color'], bsdf.inputs['Base Color'])
+    if tint != (1.0, 1.0, 1.0, 1.0):
+        mul = nt.nodes.new('ShaderNodeMixRGB')
+        mul.blend_type = 'MULTIPLY'
+        mul.inputs[0].default_value = 1.0
+        mul.inputs[2].default_value = tint
+        nt.links.new(tex.outputs['Color'], mul.inputs[1])
+        nt.links.new(mul.outputs['Color'], bsdf.inputs['Base Color'])
+    else:
+        nt.links.new(tex.outputs['Color'], bsdf.inputs['Base Color'])
     nt.links.new(tex.outputs['Alpha'], bsdf.inputs['Alpha'])
     bsdf.inputs['Roughness'].default_value = 0.9
     m.use_backface_culling = False
@@ -49,9 +57,9 @@ def mat_cutout(name, image_name, tint=(1.0, 1.0, 1.0, 1.0)):
     return m
 
 
-BARK = mat_cutout('JungleBark', 'knotted_pine_bark_diffuse.webp')
-LEAF = mat_cutout('JungleLeaves', 'jungle_leaves.webp')
-FROND = mat_cutout('PalmFrond', 'palm_frond.webp')
+BARK = mat_cutout('JungleBark', 'knotted_pine_bark_diffuse.webp', (0.72, 0.70, 0.66, 1.0))
+LEAF = mat_cutout('JungleLeaves', 'jungle_leaves.webp', (0.68, 0.76, 0.66, 1.0))
+FROND = mat_cutout('PalmFrond', 'palm_frond.webp', (0.72, 0.80, 0.66, 1.0))
 VINE = mat_solid('Vine', (0.16, 0.28, 0.14), 0.95)
 
 
@@ -123,8 +131,8 @@ def build_jungle_tree(name, x, height, rng_seed, canopy_scale=1.0):
                  (math.sin(a) * 0.55, -math.cos(a) * 0.55, 0), parent=root)
     # Domed layers of broadleaf canopy cards (tilted so their leaf faces read from the side)
     for level in range(3):
-        z = height * (0.60 + level * 0.15)
-        w = (5.4 - level * 1.0) * canopy_scale
+        z = height * (0.62 + level * 0.15)
+        w = (4.4 - level * 0.8) * canopy_scale
         for k in range(4):
             a = k * math.pi / 2 + level * 0.4
             card(f'{name}_Canopy{level}_{k}', w, w * 1.15, LEAF,
@@ -161,7 +169,7 @@ def build_undergrowth(name, x, seed):
     root = empty(name, (x, 0, 0))
     for i in range(6):
         a = i * math.tau / 6 + seed
-        card(f'{name}_Leaf{i}', 1.7, 2.1, LEAF,
+        card(f'{name}_Leaf{i}', 1.25, 1.55, LEAF,
              (math.cos(a) * 0.55, math.sin(a) * 0.55, 0.85),
              (math.radians(55), 0, a), parent=root)
     return root
@@ -318,3 +326,72 @@ bpy.ops.export_scene.gltf(
     export_lights=False,
 )
 print('EXPORTED wildlife.glb')
+
+# ---------------------------------------------------------------------------
+# C. Detailed jungle cabin + watchtower (replaces boxy primitives)
+# ---------------------------------------------------------------------------
+bpy.ops.wm.read_factory_settings(use_empty=True)
+PLANK = mat_cutout('CabinPlanks', 'oak_wood_planks_diffuse.webp', (0.78, 0.70, 0.60, 1.0))
+DARKWOOD = mat_cutout('CabinTimber', 'oak_wood_planks_diffuse.webp', (0.42, 0.34, 0.28, 1.0))
+SHINGLE = mat_cutout('CabinRoof', 'oak_wood_planks_diffuse.webp', (0.34, 0.32, 0.30, 1.0))
+STONE = mat_cutout('CabinStone', 'mossy_rock_diffuse.webp', (0.82, 0.82, 0.78, 1.0))
+GLOW = mat_solid('CabinWindowGlow', (1.0, 0.52, 0.14), 0.5)
+
+cabin = empty('Cabin', (0, 0, 0))
+box('Cabin_Floor', (5.4, 4.6, 0.28), STONE, (0, 0, 0.14), cabin)
+for i in range(13):
+    z = 0.34 + i * 0.21
+    box(f'Cabin_WallF{i}', (5.0, 0.19, 0.16), PLANK, (0, -2.3, z), cabin)
+    box(f'Cabin_WallB{i}', (5.0, 0.19, 0.16), PLANK, (0, 2.3, z), cabin)
+    for side, sx in [('L', -2.5), ('R', 2.5)]:
+        if abs(sx - (-1.4)) < 0.6 and 1.3 < z < 2.1:
+            continue
+        box(f'Cabin_Wall{side}{i}', (0.16, 4.4, 0.19), PLANK, (sx, 0, z), cabin)
+for sx in (-2.5, 2.5):
+    for sy in (-2.3, 2.3):
+        box(f'Cabin_Corner{int(sx)}_{int(sy)}', (0.26, 0.26, 2.9), DARKWOOD, (sx, sy, 1.5), cabin)
+# Door + window frames
+box('Cabin_Door', (1.05, 0.12, 2.0), DARKWOOD, (-1.4, -2.36, 1.25), cabin)
+box('Cabin_DoorLintel', (1.25, 0.18, 0.18), DARKWOOD, (-1.4, -2.40, 2.28), cabin)
+for wx in (0.7, 1.9):
+    box(f'Cabin_Win{wx}', (0.72, 0.08, 0.68), GLOW, (wx, -2.36, 1.72), cabin)
+    box(f'Cabin_WinFrame{wx}', (0.88, 0.12, 0.84), DARKWOOD, (wx, -2.40, 1.72), cabin)
+    box(f'Cabin_WinPane{wx}', (0.66, 0.06, 0.62), GLOW, (wx, -2.46, 1.72), cabin)
+# Pitched shingle roof (layered strips)
+for side in (-1, 1):
+    for i in range(8):
+        t = i / 8
+        roof = box(f'Cabin_Roof{side}_{i}', (5.8, 2.75, 0.14), SHINGLE,
+                   (0, side * (0.35 + t * 1.45), 3.95 - t * 1.45), cabin,
+                   (side * 0.62, 0, 0))
+box('Cabin_Ridge', (6.0, 0.28, 0.24), DARKWOOD, (0, 0, 4.08), cabin)
+box('Cabin_Chimney', (0.72, 0.72, 2.2), STONE, (1.3, 1.0, 4.0), cabin)
+for px in (-2.7, 2.7):
+    box(f'Cabin_PorchPost{int(px)}', (0.18, 2.4, 0.18), DARKWOOD, (px, -2.85, 1.2), cabin)
+box('Cabin_PorchBeam', (5.6, 0.18, 0.18), DARKWOOD, (0, -2.85, 2.4), cabin)
+
+tower = empty('Watchtower', (12, 0, 0))
+for sx in (-1.35, 1.35):
+    for sy in (-1.35, 1.35):
+        box(f'Tower_Leg{int(sx*10)}{int(sy*10)}', (0.26, 6.0, 0.26), DARKWOOD, (sx, sy, 3.0), tower)
+for i in range(10):
+    box(f'Tower_Plank{i}', (3.5, 0.34, 0.10), PLANK, (0, -1.55 + i * 0.34, 6.1), tower)
+for sy in (-1.6, 1.6):
+    box(f'Tower_Rail{int(sy*10)}', (3.5, 0.85, 0.14), DARKWOOD, (0, sy, 6.65), tower)
+for sx in (-1.6, 1.6):
+    box(f'Tower_RailS{int(sx*10)}', (0.14, 0.85, 3.4), DARKWOOD, (sx, 0, 6.65), tower)
+for i in range(12):
+    box(f'Tower_Rung{i}', (0.95, 0.08, 0.14), PLANK, (0, 1.6, 0.5 + i * 0.45), tower)
+for side in (-1, 1):
+    box(f'Tower_Roof{side}', (3.9, 2.3, 0.12), SHINGLE,
+        (0, side * 0.65, 7.9 - side * 0.35), tower, (side * 0.6, 0, 0))
+
+bpy.ops.export_scene.gltf(
+    filepath=os.path.join(OUT, 'structures.glb'),
+    export_format='GLB',
+    export_yup=True,
+    export_materials='EXPORT',
+    export_cameras=False,
+    export_lights=False,
+)
+print('EXPORTED structures.glb')

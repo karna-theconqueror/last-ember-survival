@@ -211,6 +211,23 @@ html, body {
   white-space: nowrap;
 }
 
+#inventory-screen {
+  position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+  z-index: 9; width: min(440px, 92vw); padding: 14px 18px;
+  border: 1px solid rgba(245, 178, 76, 0.45); border-radius: 14px;
+  background: rgba(10, 16, 15, 0.95); box-shadow: 0 24px 70px rgba(0, 0, 0, 0.65);
+  backdrop-filter: blur(6px); pointer-events: auto;
+}
+.inv-materials { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.inv-materials span { padding: 5px 10px; border: 1px solid var(--line); border-radius: 8px; background: rgba(255,255,255,0.04); font-size: 0.72rem; font-weight: 700; }
+.inv-materials b { color: var(--amber); margin-left: 4px; }
+.inv-weapons { font-size: 0.7rem; letter-spacing: 0.08em; color: rgba(243,239,226,0.72); margin-bottom: 10px; }
+.craft-list { display: grid; gap: 8px; }
+.craft-list button { display: flex; justify-content: space-between; align-items: center; padding: 9px 12px; border: 1px solid var(--line); border-radius: 8px; background: rgba(255,255,255,0.04); color: #f3efe2; font: inherit; font-size: 0.74rem; font-weight: 700; cursor: pointer; text-align: left; }
+.craft-list button:hover:not(:disabled) { border-color: var(--amber); background: rgba(245,178,76,0.12); }
+.craft-list button:disabled { opacity: 0.4; cursor: not-allowed; }
+.craft-list button small { color: rgba(243,239,226,0.62); font-weight: 500; }
+
 #map-overlay {
   position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
   z-index: 9; width: min(400px, 90vw); padding: 14px 16px 12px;

@@ -31,6 +31,12 @@ const MAX_INFECTED = CONFIG.infected.maxActive;
 const WOOD_COUNT = CONFIG.resource.maxWoodOnGround;
 const BERRY_COUNT = CONFIG.resource.maxBushes;
 
+type WeaponPickup = {
+  group: THREE.Group;
+  kind: 'spear' | 'axe' | 'bow';
+  collected: boolean;
+};
+
 type Arrow = {
   mesh: THREE.Mesh;
   velocity: THREE.Vector3;
@@ -41,7 +47,7 @@ type Arrow = {
 export class Game {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
-  private readonly camera = new THREE.PerspectiveCamera(CONFIG.camera.fov, 1, 0.1, 140);
+  private readonly camera = new THREE.PerspectiveCamera(CONFIG.camera.fov, 1, 0.1, 320);
   private readonly assets = new CharacterAssets();
   private readonly envAssets = new EnvironmentAssets();
   private readonly input: InputController;
@@ -59,6 +65,7 @@ export class Game {
   private readonly cameraRig = new CameraRig(this.camera);
   private readonly infected: Infected[] = [];
   private readonly resources: ResourceNode[] = [];
+  private readonly weaponPickups: WeaponPickup[] = [];
   private readonly arrows: Arrow[] = [];
   private readonly droppedArrows: Array<{ mesh: THREE.Mesh; life: number }> = [];
   private readonly runStartUnlocked = new Set<CharacterId>();
@@ -111,6 +118,7 @@ export class Game {
   private tutorialStep = 0;
   private tutorialStartDistance = 0;
   private wasBowDrawing = false;
+  private bowDrawBlocked = false;
   private bossHoldNotified = false;
   private rng = createSeededRandom(1);
   private pausedForScreenshot = false;
@@ -118,6 +126,7 @@ export class Game {
   private screenShake = true;
   private weatherActive = false;
   private actionTimer = 0;
+  private inventoryVisible = false;
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     this.renderer = createRenderer(canvas);
@@ -178,6 +187,7 @@ export class Game {
       onRestart: () => this.requestRestart(),
       onCamera: () => this.cycleCameraAngle(),
       onMap: () => this.toggleMap(),
+      onInventory: () => this.toggleInventory(),
     });
 
     this.screens = new Screens({
@@ -314,7 +324,10 @@ export class Game {
       else if (this.paused) this.resumeGame();
     }
     this.restartConfirmTimer = Math.max(0, this.restartConfirmTimer - delta);
-    if (this.input.consume('restart') && screen === 'none') this.requestRestart();
+    if (screen === 'none') {
+      const presses = this.input.consumeRestartPresses();
+      for (let i = 0; i < presses; i += 1) this.requestRestart();
+    }
     if (this.input.consume('camera') && screen === 'none') this.cycleCameraAngle();
     if (this.input.consume('interact') && screen === 'none') this.handleInteract();
     if (this.input.consume('view') && screen === 'none') {
@@ -322,9 +335,14 @@ export class Game {
       this.screens.setProgress(this.progress);
     }
     if (this.input.consume('map') && screen === 'none') this.toggleMap();
+    if (this.input.consume('inventory') && screen === 'none') this.toggleInventory();
+    if (this.input.consume('cam1') && screen === 'none') { this.applyCameraAngle('default', true); this.screens.setProgress(this.progress); }
+    if (this.input.consume('cam2') && screen === 'none') { this.applyCameraAngle('firstPerson', true); this.screens.setProgress(this.progress); }
+    if (this.input.consume('cam3') && screen === 'none') { this.applyCameraAngle('side', true); this.screens.setProgress(this.progress); }
     if (screen !== 'none' || this.paused) {
       this.forestMap.setVisible(false);
       this.hud.setMapVisible(false);
+      if (this.inventoryVisible) this.setInventoryVisible(false);
     } else if (this.forestMap.visible) {
       this.forestMap.update(this.buildMapState());
     }
@@ -344,6 +362,7 @@ export class Game {
     this.updatePlayer(delta);
     this.updateCampfire(delta);
     this.updateResources(delta);
+    this.updateWeaponPickups();
     this.updateInfected(delta);
     this.updateArrows(delta);
     this.actionTimer = Math.max(0, this.actionTimer - delta);
@@ -589,6 +608,7 @@ export class Game {
     const preset = CONFIG.cameras[id] ?? CONFIG.cameras.default;
     this.progress.cameraAngle = id;
     this.cameraRig.firstPerson = id === 'firstPerson';
+    this.cameraRig.sideView = id === 'side';
     this.player.setModelVisible(!this.cameraRig.firstPerson);
     this.cameraRig.setPreset(preset);
     if (this.screens.activeScreen === 'none') {
@@ -776,6 +796,12 @@ export class Game {
 
   private updateBow(delta: number): void {
     const held = this.input.isAttackHeld();
+    if (!held) this.bowDrawBlocked = false;
+    if (this.bowDrawBlocked) {
+      this.wasBowDrawing = false;
+      this.player.bowDraw = 0;
+      return;
+    }
     if (this.player.arrows <= 0) {
       this.wasBowDrawing = false;
       this.player.bowDraw = 0;
@@ -852,7 +878,7 @@ export class Game {
         hit = true;
         break;
       }
-      const outOfBounds = Math.hypot(arrow.mesh.position.x, arrow.mesh.position.z) > CONFIG.arenaRadius + 2;
+      const outOfBounds = Math.hypot(arrow.mesh.position.x, arrow.mesh.position.z) > CONFIG.forestRadius + 2;
       if (hit || arrow.life <= 0 || outOfBounds) {
         if (!hit && !outOfBounds) this.dropArrow(arrow.mesh.position);
         this.scene.remove(arrow.mesh);
@@ -902,13 +928,13 @@ export class Game {
       const dx = enemy.group.position.x - pos.x;
       const dz = enemy.group.position.z - pos.z;
       const dist = Math.hypot(dx, dz);
-      if (dist > CONFIG.attack.range + enemy.radius) continue;
+      if (dist > this.player.weaponReach + enemy.radius) continue;
       const dot = (dx * this.player.facing.x + dz * this.player.facing.y) / Math.max(0.001, dist);
       if (dot < Math.cos(CONFIG.attack.halfAngle)) continue;
       hits += 1;
       const meleeMultiplier = this.player.character === 'hunter' ? CONFIG.bow.meleeDamageMultiplier : 1;
       const killed = enemy.takeDamage(
-        CONFIG.attack.damage * this.player.damageMultiplier * meleeMultiplier,
+        CONFIG.attack.damage * this.player.damageMultiplier * meleeMultiplier * this.player.weaponDamage,
         dx, dz, CONFIG.attack.knockback,
       );
       if (killed) {
@@ -937,17 +963,28 @@ export class Game {
   private getInteractTarget(): { label: string; run: () => void } | null {
     const p = this.player.group.position;
     const cabinDist = Math.hypot(p.x + 12.5, p.z + 11.5);
+    const buildCosts = [
+      { wood: 3, stone: 0, fiber: 0 },
+      { wood: 4, stone: 2, fiber: 0 },
+      { wood: 5, stone: 3, fiber: 2 },
+      { wood: 6, stone: 3, fiber: 3 },
+    ];
     if (this.world.cabinRepairStage < 4 && cabinDist < 4.6) {
+      const cost = buildCosts[this.world.cabinRepairStage];
+      const has = this.player.wood >= cost.wood && this.player.stone >= cost.stone && this.player.fiber >= cost.fiber;
+      const costText = `${cost.wood} wood${cost.stone ? `, ${cost.stone} stone` : ''}${cost.fiber ? `, ${cost.fiber} fiber` : ''}`;
       return {
-        label: this.player.wood >= 3
-          ? `Press E: Repair cabin (${this.world.cabinRepairStage}/4) — 3 wood`
-          : 'Need 3 wood to repair the cabin — chop nearby trees',
+        label: has
+          ? `Press E: Build cabin stage ${this.world.cabinRepairStage + 1}/4 (${costText})`
+          : `Gather ${costText} to build the cabin`,
         run: () => {
-          if (this.player.wood < 3) {
-            this.hud.showToast('Need 3 wood — chop nearby trees with E', '#f5b24c');
+          if (!has) {
+            this.hud.showToast(`Need ${costText} — chop trees and gather stone/fibre`, '#f5b24c');
             return;
           }
-          this.player.wood -= 3;
+          this.player.wood -= cost.wood;
+          this.player.stone -= cost.stone;
+          this.player.fiber -= cost.fiber;
           const stage = this.world.cabinRepairStage + 1;
           this.world.setCabinStage(stage);
           this.player.playActionClip('build', 0.9);
@@ -1020,6 +1057,76 @@ export class Game {
       };
     }
     return null;
+  }
+
+  private setInventoryVisible(visible: boolean): void {
+    this.inventoryVisible = visible;
+    const el = document.getElementById('inventory-screen');
+    el?.classList.toggle('hidden', !visible);
+    if (visible) this.renderInventory();
+  }
+
+  private toggleInventory(): void {
+    if (this.paused || this.screens.activeScreen !== 'none') return;
+    this.setInventoryVisible(!this.inventoryVisible);
+  }
+
+  private renderInventory(): void {
+    const mats = document.getElementById('inventory-materials');
+    const weapons = document.getElementById('inventory-weapons');
+    const list = document.getElementById('craft-list');
+    if (!mats || !weapons || !list) return;
+    const p = this.player;
+    mats.innerHTML = [
+      `<span>WOOD<b>${p.wood}</b></span>`, `<span>STONE<b>${p.stone}</b></span>`,
+      `<span>FIBRE<b>${p.fiber}</b></span>`, `<span>BERRIES<b>${p.berries}</b></span>`,
+      `<span>ARROWS<b>${p.arrows}</b></span>`,
+    ].join('');
+    weapons.textContent = `EQUIPPED: ${p.weaponKind.toUpperCase()}  •  CABIN: ${this.world.cabinRepairStage}/4`;
+    const recipes = [
+      { id: 'spear', label: 'CRAFT SPEAR', detail: '2 wood · 1 stone · 2 fibre', w: 2, s: 1, f: 2 },
+      { id: 'stoneAxe', label: 'CRAFT STONE AXE', detail: '2 wood · 2 stone · 1 fibre', w: 2, s: 2, f: 1 },
+      { id: 'bow', label: 'CRAFT HUNTING BOW + 6 ARROWS', detail: '3 wood · 3 fibre', w: 3, s: 0, f: 3 },
+      { id: 'arrows', label: 'CRAFT 4 ARROWS', detail: '1 wood · 1 fibre', w: 1, s: 0, f: 1 },
+    ] as const;
+    list.innerHTML = '';
+    for (const recipe of recipes) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.disabled = p.wood < recipe.w || p.stone < recipe.s || p.fiber < recipe.f;
+      button.innerHTML = `<span>${recipe.label}</span><small>${recipe.detail}</small>`;
+      button.addEventListener('click', () => this.craftItem(recipe.id, recipe.w, recipe.s, recipe.f));
+      list.append(button);
+    }
+  }
+
+  private craftItem(id: 'spear' | 'stoneAxe' | 'bow' | 'arrows', wood: number, stone: number, fiber: number): void {
+    const p = this.player;
+    if (p.wood < wood || p.stone < stone || p.fiber < fiber) return;
+    p.wood -= wood; p.stone -= stone; p.fiber -= fiber;
+    this.addXp(12);
+    if (id === 'spear') {
+      p.spear = true;
+      p.equipWeapon('spear');
+      this.hud.showToast('Crafted & equipped Survival Spear', '#e0b06a');
+    } else if (id === 'stoneAxe') {
+      p.stoneAxe = true;
+      p.equipWeapon('axe');
+      p.weaponDamage = 1.35;
+      this.hud.showToast('Crafted & equipped Stone Axe', '#e0b06a');
+    } else if (id === 'bow') {
+      p.hasBow = true;
+      p.arrowsMax = Math.max(p.arrowsMax, 12);
+      p.arrows = Math.min(p.arrowsMax, p.arrows + 6);
+      p.equipWeapon('bow');
+      this.hud.showToast('Crafted Hunting Bow + 6 arrows', '#e0b06a');
+    } else {
+      p.arrowsMax = Math.max(p.arrowsMax, 12);
+      p.arrows = Math.min(p.arrowsMax, p.arrows + 4);
+      this.hud.showToast('Crafted 4 arrows', '#e0b06a');
+    }
+    this.audio.refuel();
+    this.renderInventory();
   }
 
   private toggleMap(): void {
@@ -1119,15 +1226,18 @@ export class Game {
         continue;
       }
       node.collect();
+      let color = '#e0b06a';
       if (isWood) this.player.wood += node.amount + this.player.extraWood;
-      else this.player.berries += node.amount;
+      else if (node.kind === 'berries') { this.player.berries += node.amount; color = '#e96b70'; }
+      else if (node.kind === 'stone') { this.player.stone += node.amount; color = '#b8c4c8'; }
+      else { this.player.fiber += node.amount; color = '#9fbf72'; }
       this.score += isWood ? 2 : 3;
       this.nightResources += 1;
       this.addXp(CONFIG.progression.xpResource);
       this.audio.pickup(isWood);
       this.player.triggerPickupAnim();
-      this.vfx.burst(node.group.position.x, 0.5, node.group.position.z, isWood ? '#e0b06a' : '#e96b70', 7, 2.8);
-      this.hud.flashStatus(isWood ? '#e0b06a' : '#e96b70');
+      this.vfx.burst(node.group.position.x, 0.5, node.group.position.z, color, 7, 2.8);
+      this.hud.flashStatus(color);
       if (this.tutorialActive && this.tutorialStep === 1) this.advanceTutorial();
     }
   }
@@ -1428,6 +1538,107 @@ export class Game {
       this.resources.push(node);
       this.scene.add(node.group);
     }
+    // Wide-forest gathering: stone outcrops and fibre/vine bundles for crafting & building
+    for (let i = 0; i < 18; i += 1) {
+      const spot = this.forestSpot(i * 2.3, 22 + this.rng() * (CONFIG.forestRadius - 26));
+      const node = new ResourceNode('stone', spot.x, spot.z, i * 1.13);
+      this.resources.push(node);
+      this.scene.add(node.group);
+    }
+    for (let i = 0; i < 16; i += 1) {
+      const spot = this.forestSpot(i * 2.7 + 0.8, 20 + this.rng() * (CONFIG.forestRadius - 24));
+      const node = new ResourceNode('fiber', spot.x, spot.z, i * 1.41);
+      this.resources.push(node);
+      this.scene.add(node.group);
+    }
+    for (let i = 0; i < 12; i += 1) {
+      const spot = this.forestSpot(i * 3.1 + 1.4, 24 + this.rng() * (CONFIG.forestRadius - 28));
+      const node = new ResourceNode(i % 2 ? 'wood' : 'berries', spot.x, spot.z, i * 1.9);
+      this.resources.push(node);
+      this.scene.add(node.group);
+    }
+    this.createWeaponPickups();
+  }
+
+  private createWeaponPickups(): void {
+    const specs: Array<{ kind: WeaponPickup['kind']; x: number; z: number }> = [
+      { kind: 'spear', x: -28, z: -16 },
+      { kind: 'axe', x: -34, z: 22 },
+      { kind: 'bow', x: 28, z: 12 },
+      { kind: 'spear', x: 20, z: -32 },
+    ];
+    const woodMat = new THREE.MeshStandardMaterial({ color: '#8b5a34', roughness: 0.8 });
+    const metalMat = new THREE.MeshStandardMaterial({ color: '#9aa8a6', roughness: 0.35, metalness: 0.6 });
+    for (const spec of specs) {
+      const group = new THREE.Group();
+      group.position.set(spec.x, this.world.groundHeight(spec.x, spec.z), spec.z);
+      const stand = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.45, 0.8), woodMat);
+      stand.position.y = 0.22;
+      stand.castShadow = true;
+      group.add(stand);
+      if (spec.kind === 'bow') {
+        const arc = new THREE.Mesh(new THREE.TorusGeometry(0.45, 0.03, 5, 12, Math.PI * 1.1), woodMat);
+        arc.position.y = 0.65;
+        arc.rotation.set(Math.PI / 2, 0, 0.3);
+        group.add(arc);
+      } else {
+        const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.035, spec.kind === 'spear' ? 1.5 : 0.9, 6), woodMat);
+        shaft.position.y = 0.7;
+        shaft.rotation.z = 0.28;
+        group.add(shaft);
+        const head = new THREE.Mesh(
+          spec.kind === 'spear' ? new THREE.ConeGeometry(0.06, 0.22, 5) : new THREE.BoxGeometry(0.28, 0.22, 0.06),
+          metalMat,
+        );
+        head.position.set(-0.22, spec.kind === 'spear' ? 1.4 : 1.08, 0);
+        group.add(head);
+      }
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(0.85, 0.95, 24),
+        new THREE.MeshBasicMaterial({ color: '#f5b24c', transparent: true, opacity: 0.55, side: THREE.DoubleSide }),
+      );
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = 0.03;
+      group.add(ring);
+      this.scene.add(group);
+      this.weaponPickups.push({ group, kind: spec.kind, collected: false });
+    }
+  }
+
+  private updateWeaponPickups(): void {
+    const pos = this.player.group.position;
+    for (const pickup of this.weaponPickups) {
+      if (pickup.collected) continue;
+      const dx = pos.x - pickup.group.position.x;
+      const dz = pos.z - pickup.group.position.z;
+      if (dx * dx + dz * dz > 2.6) continue;
+      pickup.collected = true;
+      pickup.group.visible = false;
+      const p = this.player;
+      if (pickup.kind === 'spear') { p.spear = true; p.equipWeapon('spear'); }
+      else if (pickup.kind === 'axe') { p.stoneAxe = true; p.equipWeapon('axe'); p.weaponDamage = 1.35; }
+      else {
+        p.hasBow = true;
+        p.arrowsMax = Math.max(p.arrowsMax, 12);
+        p.arrows = Math.min(p.arrowsMax, p.arrows + 6);
+        p.equipWeapon('bow');
+      }
+      this.vfx.burst(pickup.group.position.x, 0.8, pickup.group.position.z, '#f5b24c', 12, 3);
+      this.addXp(15);
+      this.hud.showToast(`Found ${pickup.kind.toUpperCase()}!`, '#f5b24c');
+      this.audio.pickup(true);
+    }
+  }
+
+  private forestSpot(offset: number, radius: number): { x: number; z: number } {
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      const angle = offset + attempt * 0.43;
+      const x = Math.cos(angle) * radius;
+      const z = Math.sin(angle) * radius;
+      if (this.world.obstacles.some((o) => Math.hypot(x - o.x, z - o.z) < o.radius + 1.0)) continue;
+      return { x, z };
+    }
+    return { x: Math.cos(offset) * radius, z: Math.sin(offset) * radius };
   }
 
   private resourceSpot(index: number, total: number, radius: number): { x: number; z: number } {
@@ -1460,6 +1671,7 @@ export class Game {
     this.nightFactor = 0;
     this.feedTimer = 0;
     this.restartConfirmTimer = 0;
+    this.bowDrawBlocked = true;
     this.starvationTickTimer = 0;
     this.coldTickTimer = 0;
     this.deathCause = 'cold';
@@ -1483,6 +1695,10 @@ export class Game {
       node.active = true;
       node.group.visible = true;
       node.respawnTimer = 0;
+    }
+    for (const pickup of this.weaponPickups) {
+      pickup.collected = false;
+      pickup.group.visible = true;
     }
     this.player.group.visible = true;
     this.previewPlayer.group.visible = false;

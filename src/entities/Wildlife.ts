@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { EnvironmentAssets } from '../assets/EnvironmentAssets';
 import type { World } from '../systems/World';
+import { amazonHeight } from '../systems/AmazonTerrain';
 
 type Animal = {
   root: THREE.Object3D;
@@ -13,6 +14,13 @@ type Animal = {
   baseX: number;
   baseZ: number;
   phase: number;
+  hp: number;
+  maxHp: number;
+  alive: boolean;
+  deathTimer: number;
+  hitFlash: number;
+  attackCooldown: number;
+  flee: number;
 };
 
 /** Ambient Amazon wildlife: macaws, morpho butterflies, capybaras and river caimans. */
@@ -67,11 +75,14 @@ export class Wildlife {
           speed = 0.8 + rnd() * 0.5;
           root.scale.setScalar(spec.kind === 'Caiman' ? 1.6 : 1.45);
         }
-        root.position.set(baseX, y, baseZ);
+        root.position.set(baseX, y + amazonHeight(baseX, baseZ), baseZ);
         this.group.add(root);
         this.animals.push({
           root, mixer, kind: spec.kind, orbit: rnd() * Math.PI * 2,
           radius, speed, y, baseX, baseZ, phase: rnd() * Math.PI * 2,
+          hp: spec.kind === 'Caiman' ? 65 : spec.kind === 'Capybara' ? 35 : 20,
+          maxHp: spec.kind === 'Caiman' ? 65 : spec.kind === 'Capybara' ? 35 : 20,
+          alive: true, deathTimer: 0, hitFlash: 0, attackCooldown: 0, flee: 0,
         });
       }
     }
@@ -84,7 +95,7 @@ export class Wildlife {
         a.orbit += delta * a.speed;
         const x = Math.cos(a.orbit) * a.radius;
         const z = Math.sin(a.orbit) * a.radius;
-        a.root.position.set(x, a.y + Math.sin(elapsed * 2 + a.phase) * 0.35, z);
+        a.root.position.set(x, a.y + amazonHeight(x, z) + Math.sin(elapsed * 2 + a.phase) * 0.35, z);
         a.root.rotation.y = -a.orbit + Math.PI / 2;
         a.root.rotation.z = a.kind === 'Macaw' ? -0.18 : 0;
       } else {
@@ -93,7 +104,7 @@ export class Wildlife {
         const x = this.world.riverCenterX(z) + (a.kind === 'Caiman' ? 0 : -this.world.riverWidth * 0.5 - 1.7);
         const dx = x - a.root.position.x;
         const dz = z - a.root.position.z;
-        a.root.position.set(x, a.y + (a.kind === 'Caiman' ? Math.sin(elapsed * 2 + a.phase) * 0.03 : 0), z);
+        a.root.position.set(x, a.y + amazonHeight(x, z) + (a.kind === 'Caiman' ? Math.sin(elapsed * 2 + a.phase) * 0.03 : 0), z);
         if (dx * dx + dz * dz > 0.0001) a.root.rotation.y = Math.atan2(dx, dz);
       }
     }

@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CharacterAssets, type ClipName } from '../assets/CharacterAssets';
 import { CONFIG, type InfectedKind } from '../game/config';
 import type { CircleObstacle } from './Player';
+import { amazonHeight } from '../systems/AmazonTerrain';
 
 type Archetype = {
   hp: number;
@@ -388,6 +389,7 @@ export class Infected {
 
     // Spawn rise, distance-driven walk cycle and attack wind-up.
     const spawnProgress = 1 - this.spawnTimer / CONFIG.animation.infectedSpawnDuration;
+    this.group.position.y = amazonHeight(this.group.position.x, this.group.position.z);
     this.group.scale.setScalar(this.scale * (0.15 + 0.85 * THREE.MathUtils.smoothstep(spawnProgress, 0, 1)));
     const rise = this.spawnTimer > 0 ? -(1 - spawnProgress) * 0.65 : 0;
 

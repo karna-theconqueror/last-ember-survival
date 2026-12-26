@@ -9,13 +9,15 @@ type PointerState = {
   radius: number;
 };
 
-export type InputAction = 'attack' | 'dash' | 'eat' | 'pause' | 'restart' | 'camera' | 'interact' | 'view' | 'map';
+export type InputAction = 'attack' | 'dash' | 'eat' | 'pause' | 'restart' | 'camera'
+  | 'interact' | 'view' | 'map' | 'inventory' | 'cam1' | 'cam2' | 'cam3';
 
 export class InputController {
   private readonly keys = new Set<string>();
   private readonly pointer = new THREE.Vector2();
   private readonly keyVector = new THREE.Vector2();
   private readonly pressed = new Map<InputAction, number>();
+  private restartPresses = 0;
   private readonly pointerState: PointerState = {
     active: false,
     id: null,
@@ -55,15 +57,18 @@ export class InputController {
     if (event.repeat) return;
     this.keys.add(event.code);
     if (event.code === 'Space') {
-      this.press('dash', CONFIG.input.bufferSeconds);
+      if (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight')) this.press('dash', CONFIG.input.bufferSeconds);
+      else this.press('attack', CONFIG.input.bufferSeconds);
     } else if (event.code === 'KeyJ' || event.code === 'KeyF') {
       this.attackKeys.add(event.code);
       this.press('attack', CONFIG.input.bufferSeconds);
+      if (event.code === 'KeyF') this.press('interact');
     } else if (event.code === 'KeyQ') {
       this.press('eat');
     } else if (event.code === 'Escape' || event.code === 'KeyP') {
       this.press('pause');
     } else if (event.code === 'KeyR') {
+      this.restartPresses += 1;
       this.press('restart');
     } else if (event.code === 'KeyC') {
       this.press('camera');
@@ -73,6 +78,16 @@ export class InputController {
       this.press('view');
     } else if (event.code === 'KeyM') {
       this.press('map');
+    } else if (event.code === 'KeyI') {
+      this.press('inventory');
+    } else if (event.code === 'Digit1') {
+      this.press('cam1');
+    } else if (event.code === 'Digit2') {
+      this.press('cam2');
+    } else if (event.code === 'Digit3') {
+      this.press('cam3');
+    } else if (event.code === 'KeyX') {
+      this.press('dash');
     }
   };
 
@@ -299,10 +314,18 @@ export class InputController {
     this.pressed.delete(action);
   }
 
+  /** Number of R presses since the last frame (allows double-confirm within one frame). */
+  consumeRestartPresses(): number {
+    const count = this.restartPresses;
+    this.restartPresses = 0;
+    return count;
+  }
+
   /** Clear all held keys/buttons and buffered actions (used on restart). */
   resetHeld(): void {
     this.onBlur();
     this.pressed.clear();
+    this.restartPresses = 0;
   }
 
   /** Mouse ground aim until the mouse goes idle, then movement keys take over. */

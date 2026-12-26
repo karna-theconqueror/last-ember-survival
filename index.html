@@ -47,6 +47,7 @@
           </div>
           <div class="hud-buttons">
             <input id="volume-slider" type="range" min="0" max="100" value="70" aria-label="Volume" title="Volume" />
+            <button id="inventory-button" type="button" title="Inventory & crafting (I)" aria-label="Inventory">I</button>
             <button id="map-button" type="button" title="Forest map (M)" aria-label="Toggle forest map">M</button>
             <button id="camera-button" type="button" title="Camera angle (C)" aria-label="Change camera angle">◎</button>
             <button id="mute-button" type="button" title="Toggle sound" aria-label="Toggle sound">♪</button>
@@ -98,6 +99,12 @@
       <div id="offscreen-arrows" aria-hidden="true"></div>
       <div id="status-line" role="status">Gather wood and berries before nightfall</div>
       <div id="interact-hint" class="hidden">Press E</div>
+      <div id="inventory-screen" class="hidden" role="dialog" aria-label="Inventory and crafting">
+        <div class="map-head"><strong>INVENTORY &amp; CRAFTING</strong><span>I / ESC to close</span></div>
+        <div id="inventory-materials" class="inv-materials"></div>
+        <div id="inventory-weapons" class="inv-weapons"></div>
+        <div id="craft-list" class="craft-list"></div>
+      </div>
       <div id="map-overlay" class="hidden" role="dialog" aria-label="Forest map">
         <div class="map-head"><strong>FOREST MAP</strong><span>M / ESC to close</span></div>
         <canvas id="forest-map" width="360" height="360"></canvas>

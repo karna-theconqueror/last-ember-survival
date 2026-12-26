@@ -1,16 +1,19 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { setBlendTerrain } from '../systems/AmazonTerrain';
 
-export type EnvModel = 'fern' | 'grass' | 'jungle' | 'log' | 'rocks' | 'stump' | 'wildlife';
+export type EnvModel = 'fern' | 'blendTemplates' | 'grass' | 'jungle' | 'log' | 'rocks' | 'stump' | 'structures' | 'wildlife';
 
 const MODEL_FILES: Record<EnvModel, string> = {
   fern: 'fern.glb',
+  blendTemplates: '../amazon/blend-templates.glb',
   grass: 'grass.glb',
   jungle: '../amazon/jungle.glb',
   log: 'log.glb',
   rocks: 'rocks.glb',
   stump: 'stump.glb',
+  structures: '../amazon/structures.glb',
   wildlife: '../amazon/wildlife.glb',
 };
 
@@ -32,6 +35,7 @@ export class EnvironmentAssets {
   private readonly textureLoader = new THREE.TextureLoader();
   private readonly models = new Map<EnvModel, THREE.Group>();
   private readonly animations = new Map<string, THREE.AnimationClip>();
+  private forestLayout: Array<[string, number, number, number, number, number]> = [];
   private readonly textures = new Map<string, THREE.Texture>();
   ready = false;
   error: string | null = null;
@@ -44,7 +48,7 @@ export class EnvironmentAssets {
     const base = import.meta.env.BASE_URL;
     const cache = import.meta.env.DEV ? `?v=${Date.now()}` : '';
     try {
-      const [models, textures] = await Promise.all([
+      const [models, textures, layout, terrain] = await Promise.all([
         Promise.all((Object.keys(MODEL_FILES) as EnvModel[]).map(async (key) => {
           const gltf = await this.gltfLoader.loadAsync(`${base}assets/env/${MODEL_FILES[key]}${cache}`);
           if (key === 'wildlife') {
@@ -61,11 +65,15 @@ export class EnvironmentAssets {
           tex.anisotropy = 4;
           return [name, tex] as const;
         })),
+        fetch(`${base}assets/amazon/blend-layout.json${cache}`).then((r) => r.json()),
+        fetch(`${base}assets/amazon/blend-terrain.json${cache}`).then((r) => r.json()),
       ]);
+      this.forestLayout = Array.isArray(layout) ? layout : [];
+      if (terrain && Array.isArray(terrain.heights)) setBlendTerrain(terrain);
       for (const [key, scene] of models) this.models.set(key, scene);
       for (const [name, tex] of textures) this.textures.set(name, tex);
-      this.ready = this.models.size === 7 && this.textures.size === TEXTURE_FILES.length
-        && this.animations.size >= 6;
+      this.ready = this.models.size === 9 && this.textures.size === TEXTURE_FILES.length
+        && this.animations.size >= 6 && this.forestLayout.length > 100;
       if (!this.ready) this.error = 'Environment models or PBR textures missing.';
     } catch (err) {
       this.error = err instanceof Error ? err.message : String(err);
@@ -88,6 +96,10 @@ export class EnvironmentAssets {
 
   getTexture(name: EnvTexture): THREE.Texture | null {
     return this.textures.get(name) ?? null;
+  }
+
+  getForestLayout(): Array<[string, number, number, number, number, number]> {
+    return this.forestLayout;
   }
 
   getWildlifeAnimation(prefix: string): THREE.AnimationClip[] {

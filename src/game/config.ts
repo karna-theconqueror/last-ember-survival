@@ -1,5 +1,7 @@
 export const CONFIG = {
   arenaRadius: 19.5,
+  forestRadius: 90,
+  visualForestRadius: 280,
   dayDuration: 32,
   nightDuration: 28,
   victoryNights: 3,
@@ -57,6 +59,7 @@ export const CONFIG = {
   weaponGrips: {
     bat: { position: [0, 0.02, 0.035], rotation: [0.18, 0, Math.PI - 0.08], scale: 0.9 },
     axe: { position: [0, 0.02, 0.035], rotation: [0.12, 0, Math.PI - 0.08], scale: 0.9 },
+    spear: { position: [0, 0.02, 0.035], rotation: [0.12, 0, Math.PI - 0.05], scale: 0.88 },
     bow: { position: [0, -0.02, 0.02], rotation: [-0.3, 0, 0], scale: 0.85 },
   },
 
@@ -237,6 +240,7 @@ export const CONFIG = {
     high: { label: 'CINEMATIC', distance: 12.0, pitch: 0.72, height: 1.2, fov: 52 },
     wide: { label: 'WIDE', distance: 10.0, pitch: 0.42, height: 1.6, fov: 58 },
     firstPerson: { label: 'FIRST PERSON', distance: 0.1, pitch: 0.12, height: 1.55, fov: 72 },
+    side: { label: 'SIDE VIEW', distance: 7.2, pitch: 0.18, height: 1.6, fov: 56 },
   } as const,
 };
 

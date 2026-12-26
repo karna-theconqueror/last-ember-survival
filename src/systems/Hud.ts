@@ -47,6 +47,7 @@ export class Hud {
     onRestart: () => void;
     onCamera: () => void;
     onMap: () => void;
+    onInventory: () => void;
   }) {
     const ids = [
       'day-value', 'phase-badge', 'phase-fill', 'phase-timer', 'wave-info',
@@ -54,6 +55,7 @@ export class Hud {
       'hunger-fill', 'hunger-num', 'stamina-fill', 'stamina-num', 'fire-fill',
       'fire-num', 'wood-value', 'berries-value', 'status-line', 'damage-vignette',
       'night-vignette', 'mute-button', 'pause-button', 'restart-button', 'camera-button', 'map-button', 'map-overlay',
+      'inventory-button', 'inventory-screen',
       'volume-slider', 'level-value', 'xp-fill', 'xp-value',
       'ability-label', 'ability-value', 'arrow-row', 'arrows-value', 'interact-hint',
       'boss-bar', 'boss-name', 'boss-hp-fill', 'avatar-mark', 'character-name', 'objective-list',
@@ -72,6 +74,7 @@ export class Hud {
     this.el['restart-button'].addEventListener('click', callbacks.onRestart);
     this.el['camera-button'].addEventListener('click', callbacks.onCamera);
     this.el['map-button'].addEventListener('click', callbacks.onMap);
+    this.el['inventory-button'].addEventListener('click', callbacks.onInventory);
     this.el['volume-slider'].addEventListener('input', (event) => {
       const value = Number((event.target as HTMLInputElement).value) / 100;
       callbacks.onVolume(value);

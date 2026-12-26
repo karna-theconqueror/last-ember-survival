@@ -2,8 +2,9 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CONFIG } from '../game/config';
 import type { EnvironmentAssets } from '../assets/EnvironmentAssets';
+import { amazonHeight } from '../systems/AmazonTerrain';
 
-export type ResourceKind = 'wood' | 'berries';
+export type ResourceKind = 'wood' | 'berries' | 'stone' | 'fiber';
 
 function merged(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
   const result = mergeGeometries(parts, false);
@@ -48,18 +49,38 @@ const berryFruitParts = berryOffsets.map(([bx, by, bz]) =>
   transform(new THREE.SphereGeometry(0.11, 7, 6), bx, by, bz),
 );
 
+const stoneParts = [
+  transform(new THREE.DodecahedronGeometry(0.32, 1), 0, 0.22, 0),
+  transform(new THREE.DodecahedronGeometry(0.20, 0), 0.30, 0.14, 0.12),
+  transform(new THREE.DodecahedronGeometry(0.18, 0), -0.26, 0.13, -0.14),
+];
+const fiberParts: THREE.BufferGeometry[] = [];
+for (let i = 0; i < 7; i += 1) {
+  const a = (i / 7) * Math.PI * 2;
+  const stalk = new THREE.CylinderGeometry(0.018, 0.032, 0.9 + (i % 3) * 0.18, 5);
+  stalk.rotateZ(Math.sin(a) * 0.22);
+  stalk.rotateX(Math.cos(a) * 0.22);
+  fiberParts.push(transform(stalk, Math.cos(a) * 0.18, 0.45, Math.sin(a) * 0.18));
+}
+
 const shared = {
   woodBark: merged(woodLogParts),
   woodCut: merged(woodEndParts),
   berryLeaves: merged(berryLeafParts),
   berryFruits: merged(berryFruitParts),
+  stone: merged(stoneParts),
+  fiber: merged(fiberParts),
   ring: new THREE.RingGeometry(0.62, 0.7, 24),
   bark: new THREE.MeshStandardMaterial({ color: '#745032', roughness: 0.92 }),
   cut: new THREE.MeshStandardMaterial({ color: '#c8a06c', roughness: 0.85, side: THREE.DoubleSide }),
   leaf: new THREE.MeshStandardMaterial({ color: '#3f6a3b', roughness: 0.9, flatShading: true }),
   fruit: new THREE.MeshStandardMaterial({ color: '#d8464e', roughness: 0.4, emissive: '#4a0e13', emissiveIntensity: 0.45 }),
+  stoneMat: new THREE.MeshStandardMaterial({ color: '#8c8d84', roughness: 0.95 }),
+  fiberMat: new THREE.MeshStandardMaterial({ color: '#6f8c4a', roughness: 0.9, side: THREE.DoubleSide }),
   woodRing: new THREE.MeshBasicMaterial({ color: '#e0b06a', transparent: true, opacity: 0.4, side: THREE.DoubleSide }),
   berryRing: new THREE.MeshBasicMaterial({ color: '#e96b70', transparent: true, opacity: 0.4, side: THREE.DoubleSide }),
+  stoneRing: new THREE.MeshBasicMaterial({ color: '#b8c4c8', transparent: true, opacity: 0.4, side: THREE.DoubleSide }),
+  fiberRing: new THREE.MeshBasicMaterial({ color: '#9fbf72', transparent: true, opacity: 0.4, side: THREE.DoubleSide }),
 };
 
 /** Swap flat resource colours for the same CC0 PBR maps used by the forest. */
@@ -80,6 +101,17 @@ export function applyResourceTextures(assets: EnvironmentAssets): void {
     shared.leaf.color.set('#7ea06e');
     shared.leaf.flatShading = false;
     shared.leaf.needsUpdate = true;
+    shared.fiberMat.map = leaves;
+    shared.fiberMat.color.set('#8ba974');
+    shared.fiberMat.needsUpdate = true;
+  }
+  const rock = assets.getTexture('mossy_rock_diffuse');
+  const rockNorm = assets.getTexture('mossy_rock_nor_gl');
+  if (rock) {
+    shared.stoneMat.map = rock;
+    shared.stoneMat.normalMap = rockNorm;
+    shared.stoneMat.color.set('#c0c2b8');
+    shared.stoneMat.needsUpdate = true;
   }
 }
 
@@ -95,9 +127,11 @@ export class ResourceNode {
 
   constructor(kind: ResourceKind, x: number, z: number, phase: number) {
     this.kind = kind;
-    this.amount = kind === 'wood' ? CONFIG.resource.woodPerLog : CONFIG.resource.berriesPerBush;
+    this.amount = kind === 'wood' ? CONFIG.resource.woodPerLog
+      : kind === 'berries' ? CONFIG.resource.berriesPerBush
+      : kind === 'stone' ? 2 : 2;
     this.phase = phase;
-    this.group.position.set(x, 0, z);
+    this.group.position.set(x, amazonHeight(x, z), z);
     this.group.add(this.bobPart);
 
     if (kind === 'wood') {
@@ -116,7 +150,10 @@ export class ResourceNode {
       this.bobPart.add(fruits);
     }
 
-    const ring = new THREE.Mesh(shared.ring, kind === 'wood' ? shared.woodRing : shared.berryRing);
+    const ringMat = kind === 'wood' ? shared.woodRing
+      : kind === 'berries' ? shared.berryRing
+      : kind === 'stone' ? shared.stoneRing : shared.fiberRing;
+    const ring = new THREE.Mesh(shared.ring, ringMat);
     ring.rotation.x = -Math.PI / 2;
     ring.position.y = 0.03;
     this.group.add(ring);
@@ -124,12 +161,13 @@ export class ResourceNode {
 
   collect(): void {
     this.active = false;
-    this.respawnTimer = this.kind === 'wood' ? CONFIG.resource.woodRespawn : CONFIG.resource.berryRespawn;
+    this.respawnTimer = this.kind === 'wood' ? CONFIG.resource.woodRespawn
+      : this.kind === 'berries' ? CONFIG.resource.berryRespawn : 11;
     this.group.visible = false;
   }
 
   relocate(x: number, z: number): void {
-    this.group.position.set(x, 0, z);
+    this.group.position.set(x, amazonHeight(x, z), z);
   }
 
   update(delta: number, elapsed: number, allowRespawn: boolean, onRespawn?: (node: ResourceNode) => void): void {

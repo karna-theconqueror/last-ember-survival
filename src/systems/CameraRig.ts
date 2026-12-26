@@ -17,6 +17,7 @@ export class CameraRig {
   private currentDistance: number;
   private shakeAmount = 0;
   firstPerson = false;
+  sideView = false;
   private readonly desiredPosition = new THREE.Vector3();
   private readonly lookTarget = new THREE.Vector3();
   private readonly shakeOffset = new THREE.Vector3();
@@ -114,6 +115,15 @@ export class CameraRig {
       );
       return;
     }
+    if (this.sideView) {
+      const horiz = this.currentDistance * Math.cos(this.pitch);
+      this.desiredPosition.set(
+        target.x + Math.cos(this.yaw) * horiz + Math.sin(this.yaw) * 0.8,
+        Math.max(CONFIG.camera.minHeight, target.y + this.height + this.currentDistance * Math.sin(this.pitch)),
+        target.z - Math.sin(this.yaw) * horiz + Math.cos(this.yaw) * 0.8,
+      );
+      return;
+    }
     const horiz = this.currentDistance * Math.cos(this.pitch);
     const vertical = this.height + this.currentDistance * Math.sin(this.pitch);
     this.desiredPosition.set(
@@ -130,6 +140,9 @@ export class CameraRig {
         target.y + this.height - 0.35,
         target.z - Math.cos(this.yaw) * 10,
       );
+    }
+    if (this.sideView) {
+      return this.lookTarget.set(target.x, target.y + this.height, target.z);
     }
     // Look slightly ahead of the survivor so the next decision is framed.
     return this.lookTarget.set(

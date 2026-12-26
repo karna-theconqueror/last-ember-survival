@@ -9,12 +9,12 @@ export type ForestMapState = {
   riverWidth: number;
   animals: Array<{ x: number; z: number; kind: string }>;
   rocks: Array<{ x: number; z: number }>;
-  resources: Array<{ x: number; z: number; kind: 'wood' | 'berries' }>;
+  resources: Array<{ x: number; z: number; kind: string }>;
   infected: Array<{ x: number; z: number; kind: string }>;
   nightFactor: number;
 };
 
-const RANGE = 46; // world units shown from centre to map edge
+const RANGE = 96; // world units shown from centre to map edge
 const CABIN = { x: -12.5, z: -11.5 };
 const TOWER = { x: 12.5, z: -11 };
 
@@ -67,7 +67,10 @@ export class ForestMap {
       const x = cx + Math.cos(a) * r * scale;
       const y = cy + Math.sin(a) * r * scale;
       const rad = 2.2 + rnd() * 2.6;
-      ctx.fillStyle = `rgba(${22 + Math.floor(rnd() * 20)}, ${58 + Math.floor(rnd() * 28)}, ${38 + Math.floor(rnd() * 18)}, 0.85)`;
+      const west = Math.cos(a) < 0;
+      ctx.fillStyle = west
+        ? `rgba(${16 + Math.floor(rnd() * 14)}, ${38 + Math.floor(rnd() * 20)}, ${32 + Math.floor(rnd() * 14)}, 0.85)`
+        : `rgba(${22 + Math.floor(rnd() * 20)}, ${64 + Math.floor(rnd() * 28)}, ${38 + Math.floor(rnd() * 18)}, 0.85)`;
       ctx.beginPath();
       ctx.arc(x, y, rad, 0, Math.PI * 2);
       ctx.fill();
@@ -173,7 +176,9 @@ export class ForestMap {
 
     // Ground resources
     for (const res of state.resources) {
-      ctx.fillStyle = res.kind === 'wood' ? '#b8834c' : '#e25249';
+      ctx.fillStyle = res.kind === 'wood' ? '#b8834c'
+        : res.kind === 'berries' ? '#e25249'
+        : res.kind === 'stone' ? '#b8c4c8' : '#9fbf72';
       const x = px(res.x);
       const y = py(res.z);
       if (res.kind === 'wood') ctx.fillRect(x - 2.5, y - 1.5, 5, 3);
