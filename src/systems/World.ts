@@ -528,7 +528,9 @@ export class World {
           const lift = name.startsWith('Lily') ? -0.12 - h : isBird ? z : 0;
           dummy.position.set(x, h + lift, y);
           dummy.rotation.set(0, rot, 0);
-          dummy.scale.setScalar(scale);
+          const detailScale = /Broad|BankBroad|^B4$/.test(name) ? 0.58
+            : /Bush|^B3$/.test(name) ? 0.8 : 1;
+          dummy.scale.setScalar(scale * detailScale);
           dummy.updateMatrix();
           inst.setMatrixAt(i, dummy.matrix);
           if (isLeaf) {
@@ -540,6 +542,37 @@ export class World {
         if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
         this.userForestGroup.add(inst);
       }
+    }
+
+    // Organic reed & grass fringe along both riverbanks to soften the water edge.
+    const reeds = ['P00_Grass0', 'P01_Grass1', 'P02_Grass2', 'B0', 'B1', 'P03_Fern0'];
+    const reedRng = createLocalRng(99173);
+    for (const reedName of reeds) {
+      const node = templates.getObjectByName(reedName);
+      if (!node) continue;
+      const part = node instanceof THREE.Mesh ? node : node.children.find((c): c is THREE.Mesh => c instanceof THREE.Mesh);
+      if (!part) continue;
+      const srcMat = Array.isArray(part.material) ? part.material[0] : part.material;
+      if (!srcMat) continue;
+      const { material, isBark } = makeKitMaterial(srcMat);
+      const geometry = part.geometry.clone();
+      geometry.applyMatrix4(rootInv.clone().multiply(part.matrixWorld));
+      this.ensureKitUVs(geometry, isBark);
+      this.disposables.push(geometry);
+      const count = 70;
+      const inst = new THREE.InstancedMesh(geometry, material, count);
+      for (let i = 0; i < count; i += 1) {
+        const z = -AMAZON_SIZE * 0.42 + reedRng() * AMAZON_SIZE * 0.84;
+        const side = i % 2 ? 1 : -1;
+        const x = riverX(z) + side * (RIVER_HALF_WIDTH + 0.2 + reedRng() * 2.2);
+        dummy.position.set(x, amazonHeight(x, z) - 0.05, z);
+        dummy.rotation.set(0, reedRng() * Math.PI * 2, 0);
+        dummy.scale.setScalar(0.85 + reedRng() * 0.8);
+        dummy.updateMatrix();
+        inst.setMatrixAt(i, dummy.matrix);
+      }
+      inst.instanceMatrix.needsUpdate = true;
+      this.userForestGroup.add(inst);
     }
 
     // Wide animated river following the script's river_x(y) curve.
