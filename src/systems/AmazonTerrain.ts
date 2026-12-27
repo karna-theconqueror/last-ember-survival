@@ -57,8 +57,8 @@ export function amazonHeight(x: number, z: number): number {
   const base = blendSample(x, z) ?? rawHeight(x, z) * THREE.MathUtils.smoothstep(Math.hypot(x, z), 18, 34);
   const flat = blendData ? THREE.MathUtils.smoothstep(Math.hypot(x, z), 14, 28) : 1;
   const d = Math.abs(x - riverX(z));
-  const carve = 1 - THREE.MathUtils.smoothstep(d, RIVER_HALF_WIDTH * 0.45, RIVER_HALF_WIDTH + 8);
-  return base * flat - carve * 2.4;
+  const carve = 1 - THREE.MathUtils.smoothstep(d, RIVER_HALF_WIDTH * 0.35, RIVER_HALF_WIDTH + 0.4);
+  return base * flat - carve * 2.1;
 }
 
 export function isAmazonRiver(x: number, z: number, extra = 0): boolean {
